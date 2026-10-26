@@ -1,323 +1,310 @@
-import 'dart:convert';
-import 'dart:io';
-import 'dart:math' as math;
-
-import 'package:flutter_gemma/flutter_gemma.dart';
+import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:path_provider/path_provider.dart';
+import 'dart:io';
 
+import 'coverage_checklist.dart';
 import 'diag_log.dart';
 import 'model_config.dart';
-import 'outline.dart';
+import 'prompt_store.dart';
 
-/// The "judge" half of the eager listener: given the cumulative TEXT transcript
-/// and the outline, decide which points the rep has covered. Kept behind an
-/// interface so the live check can later swap to on-device embeddings (semantic
-/// match, milliseconds) without touching the screen — the design doc's fast-path.
-abstract class CoverageJudge {
-  bool get isReady;
+class CoverageHit {
+  const CoverageHit({required this.label, required this.quote});
 
-  Future<void> ensureReady({void Function(int percent)? onDownload});
-
-  /// Returns 0-based index -> short evidence snippet for every covered point.
-  Future<Map<int, String?>> judge(String transcript, List<OutlinePoint> outline);
-
-  /// Clear any per-recording state (running scores, consumed position) so a new
-  /// debrief starts fresh. No-op for stateless judges.
-  void reset() {}
-
-  /// Latest per-point match score (0..1) for live calibration. Empty for judges
-  /// that don't expose a continuous score (e.g. the LLM judge).
-  Map<int, double> get lastScores => const {};
+  final String label;
+  final String quote;
 }
 
-/// Judges coverage with Gemma 4 E2B run over TEXT (not audio). Because the input
-/// is the authoritative transcript, grounding is simple and strong: a point only
-/// counts if its words are actually present in the transcript, and the transcript
-/// only grows — so coverage is monotonic, with none of the window/scroll-out
-/// fragility of the old chunked-audio passes.
-class GemmaCoverageJudge extends CoverageJudge {
+class JudgeVerdict {
+  const JudgeVerdict({required this.hits, required this.millis});
+
+  final List<CoverageHit> hits;
+  final int millis;
+}
+
+class CoverageJudge {
   InferenceModel? _model;
 
-  @override
+  String _template = PromptStore.briefingDefault;
+
+  InferenceChat? _chat;
+
+  int _turns = 0;
+
   bool get isReady => _model != null;
 
-  @override
-  Future<void> ensureReady({void Function(int percent)? onDownload}) async {
-    final localPath = await _localModelPath();
-    final base = FlutterGemma.installModel(
-      modelType: ModelType.gemma4,
+  String get template => _template;
+
+  Future<void> reloadTemplate() async {
+    _template = await PromptStore.load();
+  }
+
+  Future<void> ensureReady({
+    void Function(String what, int percent)? onDownload,
+  }) async {
+    _template = await PromptStore.load();
+    const small = ModelConfig.useSmallJudge;
+    const big = ModelConfig.useBigJudge;
+    final fileName = small
+        ? ModelConfig.smallJudgeFileName
+        : big
+            ? ModelConfig.bigJudgeFileName
+            : ModelConfig.llmModelFileName;
+    final localPath = await _preloadedPath(fileName);
+    final base = FlutterEdgeAi.installModel(
+      modelType: small ? ModelType.qwen : ModelType.gemma4,
       fileType: ModelFileType.litertlm,
     );
     var install = localPath != null
-        ? base.fromFile(localPath) // preloaded over USB — no download
-        : base.fromNetwork(ModelConfig.modelUrl); // public repo — no token
+        ? base.fromFile(localPath)
+        : base.fromNetwork(small
+            ? ModelConfig.smallJudgeUrl
+            : big
+                ? ModelConfig.bigJudgeUrl
+                : ModelConfig.llmModelUrl);
     if (onDownload != null && localPath == null) {
-      install = install.withProgress(onDownload);
+      install = install.withProgress((p) => onDownload('judge', p));
     }
     await install.install();
-
-    // Text-only judge: no audio modality needed now that the recognizer handles
-    // listening, which keeps the model lighter and each pass faster.
-    _model = await FlutterGemma.getActiveModel(
-      maxTokens: ModelConfig.maxTokens,
-      preferredBackend: PreferredBackend.gpu,
-    );
+    final sw = Stopwatch()..start();
+    try {
+      _model = await FlutterEdgeAi.getActiveModel(
+        maxTokens: ModelConfig.llmMaxTokens,
+        preferredBackend: PreferredBackend.gpu,
+      );
+      DiagLog.line('FNJUDGE ready backend=gpu model=$fileName '
+          '${sw.elapsedMilliseconds}ms');
+    } on Exception catch (e) {
+      DiagLog.line('FNJUDGE gpu declined: $e');
+      _model = await FlutterEdgeAi.getActiveModel(
+        maxTokens: ModelConfig.llmMaxTokens,
+      );
+      DiagLog.line('FNJUDGE ready backend=default model=$fileName '
+          '${sw.elapsedMilliseconds}ms');
+    }
   }
 
-  Future<String?> _localModelPath() async {
+  Future<String?> _preloadedPath(String fileName) async {
     final dir = await getExternalStorageDirectory();
     if (dir == null) return null;
-    final file = File('${dir.path}/${ModelConfig.localModelFileName}');
-    return await file.exists() ? file.path : null;
+    final file = File('${dir.path}/$fileName');
+    return file.existsSync() ? file.path : null;
   }
 
-  @override
-  Future<Map<int, String?>> judge(
+  Future<void> beginWatching(List<ChecklistItem> items) async {
+    final model = _model;
+    if (model == null) throw StateError('Call ensureReady() before watching.');
+    await endWatching();
+    final brief = _template.replaceAll('{{items}}', itemsBlockFor(items));
+    final sw = Stopwatch()..start();
+    final chat = await model.createChat(maxOutputTokens: 64);
+    await chat.addQueryChunk(Message.text(text: brief, isUser: true));
+    final ack = StringBuffer();
+    await for (final response in chat.generateChatResponseAsync()) {
+      if (response is TextResponse) ack.write(response.token);
+    }
+    sw.stop();
+    _chat = chat;
+    _turns = 0;
+    DiagLog.line('FNWATCH briefed ${brief.length} chars '
+        '${sw.elapsedMilliseconds}ms ctxTok=${chat.currentTokens} '
+        'said="${_clip(ack.toString())}"');
+  }
+
+  Future<JudgeVerdict> finalPass(
     String transcript,
-    List<OutlinePoint> outline,
+    List<ChecklistItem> items,
   ) async {
     final model = _model;
-    if (model == null) throw StateError('Call ensureReady() before judge().');
-
-    final chat = await model.createChat();
-    await chat.addQueryChunk(
-      Message(text: _prompt(transcript, outline), isUser: true),
-    );
-    final buffer = StringBuffer();
-    await for (final response in chat.generateChatResponseAsync()) {
-      if (response is TextResponse) buffer.write(response.token);
+    if (model == null) throw StateError('Call ensureReady() before finalPass.');
+    if (transcript.trim().isEmpty || items.isEmpty) {
+      return const JudgeVerdict(hits: [], millis: 0);
     }
-    final raw = buffer.toString();
-    // Diagnostic — inspect with: adb logcat | grep FNJUDGE
-    // ignore: avoid_print
-    print('FNJUDGE len=${transcript.length} raw=${raw.replaceAll('\n', ' ')}');
-    return _parse(raw, outline.length);
-  }
-
-  String _prompt(String transcript, List<OutlinePoint> outline) {
-    final points = [
-      for (var i = 0; i < outline.length; i++) '${i + 1}. ${outline[i].text}',
-    ].join('\n');
-    final schema = [
-      for (var i = 0; i < outline.length; i++)
-        '{"n":${i + 1},"done":true|false,"q":""}',
-    ].join(',');
-    return '''
-You are silently watching a field sales rep dictate a visit debrief. Below is the
-running transcript of everything they have said so far (it is still in progress).
-
-TRANSCRIPT:
-"""
-$transcript
-"""
-
-Outline points:
-$points
-
-For each point, decide from the TRANSCRIPT ABOVE whether the rep has addressed it:
-- "done": true ONLY if the transcript actually discusses that point. Copy a SHORT
-  snippet (<= 8 words) straight from the transcript into "q".
-- "done": false if it is not in the transcript yet.
-Judge ONLY from the transcript text. Do not guess or assume what a sales call
-usually covers — if it is not written above, it did not happen.
-
-Reply with ONLY this JSON, no markdown, no fence:
-{"points":[$schema]}''';
-  }
-
-  /// Parse {"points":[{"n","done","q"}]} into index -> snippet for the done ones.
-  /// A parse failure marks nothing, so a malformed reply can't invent coverage.
-  Map<int, String?> _parse(String raw, int count) {
-    final out = <int, String?>{};
-    try {
-      final start = raw.indexOf('{');
-      final end = raw.lastIndexOf('}');
-      if (start < 0 || end <= start) return out;
-      final map =
-          jsonDecode(raw.substring(start, end + 1)) as Map<String, dynamic>;
-      for (final e in (map['points'] as List? ?? const [])) {
-        if (e is! Map) continue;
-        final n = e['n'] is int ? e['n'] as int : int.tryParse('${e['n']}');
-        if (n == null || n < 1 || n > count) continue;
-        final done =
-            e['done'] == true || '${e['done']}'.toLowerCase() == 'true';
-        if (!done) continue;
-        final q = (e['q'] as String?)?.trim();
-        out[n - 1] = (q == null || q.isEmpty) ? null : q;
+    final prompt = PromptStore.finalPassDefault
+        .replaceAll('{{transcript}}', transcript.trim())
+        .replaceAll('{{items}}', itemsBlockFor(items));
+    final sw = Stopwatch()..start();
+    final chat = await model.createChat(maxOutputTokens: 160);
+    await chat.addQueryChunk(Message.text(text: prompt, isUser: true));
+    final buffer = StringBuffer();
+    var outTokens = 0;
+    await for (final response in chat.generateChatResponseAsync()) {
+      if (response is TextResponse) {
+        outTokens++;
+        buffer.write(response.token);
       }
-    } catch (_) {
-      // best-effort; on failure, mark nothing
+    }
+    sw.stop();
+    try {
+      await chat.close();
+    } catch (_) {}
+    final raw = buffer.toString();
+    final known = [for (final i in items) i.label];
+    final claimed = parseLines(raw, known);
+    final hits = <CoverageHit>[];
+    final rejected = <String>[];
+    for (final hit in claimed) {
+      if (quoteIsRealIn(hit.quote, transcript)) {
+        hits.add(hit);
+      } else {
+        rejected.add('${hit.label}<-"${_clip(hit.quote)}"');
+      }
+    }
+    DiagLog.line('FNFINAL ${sw.elapsedMilliseconds}ms prompt=${prompt.length} '
+        'outTok=$outTokens hits=${[for (final h in hits) h.label]} '
+        '${rejected.isEmpty ? '' : 'rejected=$rejected '}'
+        'raw="${_clip(raw)}"');
+    return JudgeVerdict(hits: hits, millis: sw.elapsedMilliseconds);
+  }
+
+  Future<void> endWatching() async {
+    final chat = _chat;
+    _chat = null;
+    if (chat == null) return;
+    try {
+      await chat.close();
+    } catch (_) {}
+  }
+
+  bool get isWatching => _chat != null;
+
+  static bool quoteIncludesNew(String quote, String freshWords) {
+    final q = _flatten(quote);
+    if (q.isEmpty) return false;
+    for (final word in freshWords.trim().split(RegExp(r'\s+'))) {
+      final w = _flatten(word);
+      if (w.length >= 3 && q.contains(w)) return true;
+    }
+    return false;
+  }
+
+  Future<JudgeVerdict> feed(
+    String newWords,
+    List<String> known, {
+    String freshWords = '',
+  }) async {
+    final chat = _chat;
+    if (chat == null) throw StateError('Call beginWatching() before feed().');
+    if (newWords.trim().isEmpty || known.isEmpty) {
+      return const JudgeVerdict(hits: [], millis: 0);
+    }
+    final sw = Stopwatch()..start();
+    await chat.addQueryChunk(Message.text(text: newWords, isUser: true));
+    final createdMs = sw.elapsedMilliseconds;
+    final buffer = StringBuffer();
+    var firstTokenMs = 0;
+    var outTokens = 0;
+    await for (final response in chat.generateChatResponseAsync()) {
+      if (response is TextResponse) {
+        if (outTokens == 0) firstTokenMs = sw.elapsedMilliseconds;
+        outTokens++;
+        buffer.write(response.token);
+      }
+    }
+    sw.stop();
+    _turns++;
+    final raw = buffer.toString();
+    final claimed = parseLines(raw, known);
+    final hits = <CoverageHit>[];
+    final rejected = <String>[];
+    final fresh = freshWords.isEmpty ? newWords : freshWords;
+    for (final hit in claimed) {
+      if (!quoteIsRealIn(hit.quote, newWords)) {
+        rejected.add('${hit.label}<-"${_clip(hit.quote)}"');
+      } else if (!quoteIncludesNew(hit.quote, fresh)) {
+        rejected.add('${hit.label}<-old"${_clip(hit.quote)}"');
+      } else {
+        hits.add(hit);
+      }
+    }
+    DiagLog.line('FNWATCH turn=$_turns ${sw.elapsedMilliseconds}ms '
+        'ttft=${firstTokenMs - createdMs}ms outTok=$outTokens '
+        'ctxTok=${chat.currentTokens} '
+        'hits=${[for (final h in hits) h.label]} '
+        '${rejected.isEmpty ? '' : 'rejected=$rejected '}'
+        'new="${_clip(newWords)}" raw="${_clip(raw)}"');
+    return JudgeVerdict(hits: hits, millis: sw.elapsedMilliseconds);
+  }
+
+  static String itemsBlockFor(List<ChecklistItem> pending) => [
+        for (final item in pending)
+          'POINT: ${item.label}\nCOUNTS AS: ${item.criteria}',
+      ].join('\n\n');
+
+  static List<CoverageHit> parseLines(String raw, List<String> known) {
+    final found = <_Mark>[];
+    final lower = raw.toLowerCase();
+    for (final label in known) {
+      final needle = label.toLowerCase();
+      var from = 0;
+      while (true) {
+        final at = lower.indexOf(needle, from);
+        if (at < 0) break;
+        found.add(_Mark(label, at, at + needle.length));
+        from = at + needle.length;
+      }
+    }
+    if (found.isEmpty) return const [];
+    found.sort((a, b) => a.start.compareTo(b.start));
+
+    final out = <CoverageHit>[];
+    for (var i = 0; i < found.length; i++) {
+      final mark = found[i];
+      if (out.any((h) => h.label == mark.label)) continue;
+      final stop = i + 1 < found.length ? found[i + 1].start : raw.length;
+      var tail = raw.substring(mark.end, stop);
+      final bar = tail.indexOf('|');
+      tail = bar < 0 ? '' : tail.substring(bar + 1);
+      out.add(CoverageHit(label: mark.label, quote: _cleanQuote(tail)));
     }
     return out;
+  }
+
+  static final RegExp _specialToken = RegExp(r'<\|?[a-z_]+\|?>');
+
+  static String _cleanQuote(String s) {
+    var q = s.replaceAll(_specialToken, ' ').trim();
+    while (q.isNotEmpty && '"\'`*-–—:.,'.contains(q[0])) {
+      q = q.substring(1).trim();
+    }
+    while (q.isNotEmpty && '"\'`*.,'.contains(q[q.length - 1])) {
+      q = q.substring(0, q.length - 1).trim();
+    }
+    final brk = q.indexOf('\n');
+    return (brk < 0 ? q : q.substring(0, brk)).trim();
+  }
+
+  static String flattenFor(String s) => _flatten(s);
+
+  static String _flatten(String s) =>
+      s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+  static bool quoteIsRealIn(String quote, String source) {
+    final words = quote.trim().split(RegExp(r'\s+'))
+        .where((w) => w.trim().isNotEmpty)
+        .length;
+    if (words < 2) return false;
+    final q = _flatten(quote);
+    if (q.length < 10) return false;
+    return _flatten(source).contains(q);
+  }
+
+  static String _clip(String s) {
+    final one = s.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return one.length <= 240 ? one : '${one.substring(0, 240)}…';
+  }
+
+  void dispose() {
+    _chat?.close();
+    _chat = null;
+    _model?.close();
+    _model = null;
   }
 }
 
-/// The FAST-PATH judge: on-device sentence embeddings (Gecko 110M) + cosine
-/// similarity. Each coverage point is embedded once; every pass embeds a short
-/// trailing window of the live transcript and scores it against the still-
-/// pending points. Two properties make this fit the eager listener:
-///
-///   • Speed — a window embed is tens of ms (vs the LLM judge's seconds), so a
-///     check can flip while the rep is still talking, not after they pause.
-///   • Honesty — cosine can only match text that is semantically present, so it
-///     cannot hallucinate coverage of a point that was never discussed (the old
-///     pre-emptive-checkmark failure mode is structurally impossible here).
-///
-/// Coverage is monotonic/sticky: we keep each point's running-max similarity, so
-/// once it crosses [threshold] it stays covered and is no longer scored.
-class EmbeddingCoverageJudge extends CoverageJudge {
-  EmbeddingCoverageJudge({
-    this.threshold = ModelConfig.coverageThreshold,
-    this.windowChars = ModelConfig.coverageWindowChars,
-    this.calibrate = false,
-  });
+class _Mark {
+  const _Mark(this.label, this.start, this.end);
 
-  /// Cosine bar a point must clear to latch covered. Tunable live.
-  double threshold;
-
-  /// Measurement mode: score and LOG every point on every pass (never skipping
-  /// covered ones) and NEVER latch a check. Use it to read the raw score curve
-  /// and pick a real threshold/rule before turning checks back on.
-  final bool calibrate;
-
-  /// Trailing transcript characters embedded per pass (recent speech + partial).
-  int windowChars;
-
-  EmbeddingModel? _embedder;
-
-  // Precomputed L2-normalized vector per outline point, and the outline they
-  // were built from (a different outline instance re-embeds the points).
-  List<List<double>>? _pointVecs;
-  List<OutlinePoint>? _vecOutline;
-
-  // Per-recording running state: the best cosine each point has reached and the
-  // window text that produced it (surfaced as evidence). Cleared by [reset].
-  List<double> _maxSim = const [];
-  List<String?> _bestWindow = const [];
-
-  @override
-  bool get isReady => _embedder != null;
-
-  @override
-  Map<int, double> get lastScores =>
-      {for (var i = 0; i < _maxSim.length; i++) i: _maxSim[i]};
-
-  @override
-  void reset() {
-    for (var i = 0; i < _maxSim.length; i++) {
-      _maxSim[i] = 0;
-      _bestWindow[i] = null;
-    }
-  }
-
-  @override
-  Future<void> ensureReady({void Function(int percent)? onDownload}) async {
-    var builder = FlutterGemma.installEmbedder()
-        .modelFromNetwork(ModelConfig.embedderModelUrl)
-        .tokenizerFromNetwork(ModelConfig.embedderTokenizerUrl);
-    if (onDownload != null) builder = builder.withModelProgress(onDownload);
-    await builder.install();
-    _embedder = await FlutterGemma.getActiveEmbedder(
-      preferredBackend: PreferredBackend.gpu,
-    );
-    // Warm the delegate once so the first real pass isn't a ~1s init stall.
-    await _embedder!
-        .generateEmbedding('warm up', taskType: TaskType.retrievalQuery);
-  }
-
-  Future<void> _ensurePointVecs(List<OutlinePoint> outline) async {
-    if (_pointVecs != null && identical(_vecOutline, outline)) return;
-    final raw = await _embedder!.generateEmbeddings(
-      [for (final p in outline) p.criteria],
-      taskType: TaskType.retrievalDocument,
-    );
-    _pointVecs = [for (final v in raw) _normalize(v)];
-    _vecOutline = outline;
-    _maxSim = List<double>.filled(outline.length, 0);
-    _bestWindow = List<String?>.filled(outline.length, null);
-  }
-
-  @override
-  Future<Map<int, String?>> judge(
-    String transcript,
-    List<OutlinePoint> outline,
-  ) async {
-    if (_embedder == null) throw StateError('Call ensureReady() before judge().');
-    await _ensurePointVecs(outline);
-
-    final window = _trailingWindow(transcript);
-    if (window.isNotEmpty) {
-      final qv = _normalize(
-        await _embedder!
-            .generateEmbedding(window, taskType: TaskType.retrievalQuery),
-      );
-      final dbg = <String>[];
-      for (var i = 0; i < outline.length; i++) {
-        // Normal mode skips already-covered points (sticky). Calibrate mode
-        // scores everything so the curve keeps logging past a latch.
-        if (!calibrate && outline[i].status == Coverage.covered) {
-          dbg.add('p$i=✓');
-          continue;
-        }
-        final sim = _dot(qv, _pointVecs![i]); // both normalized → cosine
-        if (sim > _maxSim[i]) {
-          _maxSim[i] = sim;
-          _bestWindow[i] = window;
-        }
-        dbg.add('p$i=${sim.toStringAsFixed(2)}/${_maxSim[i].toStringAsFixed(2)}');
-      }
-      final tail = window.length > 40
-          ? '…${window.substring(window.length - 40)}'
-          : window;
-      // Diagnostic — readable off-device via DiagLog (see lib/diag_log.dart).
-      DiagLog.line('FNEMBED thr=$threshold win="$tail" ${dbg.join(' ')}');
-    }
-
-    // Measurement mode never latches a check — it only logs the curve.
-    if (calibrate) return const {};
-
-    final out = <int, String?>{};
-    for (var i = 0; i < outline.length; i++) {
-      if (i < _maxSim.length && _maxSim[i] >= threshold) {
-        out[i] = _evidence(_bestWindow[i]);
-      }
-    }
-    return out;
-  }
-
-  /// The last [windowChars] of the transcript, started at a word boundary so we
-  /// never embed a half word.
-  String _trailingWindow(String transcript) {
-    final t = transcript.trim();
-    if (t.length <= windowChars) return t;
-    final cut = t.length - windowChars;
-    final sp = t.indexOf(' ', cut);
-    return (sp < 0 ? t.substring(cut) : t.substring(sp + 1)).trim();
-  }
-
-  String? _evidence(String? window) {
-    if (window == null) return null;
-    final w = window.trim();
-    const max = 60;
-    return w.length <= max ? w : '…${w.substring(w.length - max)}';
-  }
-
-  static List<double> _normalize(List<double> v) {
-    var sumSq = 0.0;
-    for (final x in v) {
-      sumSq += x * x;
-    }
-    if (sumSq <= 0) return List<double>.from(v);
-    final inv = 1.0 / math.sqrt(sumSq);
-    return [for (final x in v) x * inv];
-  }
-
-  static double _dot(List<double> a, List<double> b) {
-    final n = a.length < b.length ? a.length : b.length;
-    var s = 0.0;
-    for (var i = 0; i < n; i++) {
-      s += a[i] * b[i];
-    }
-    return s;
-  }
+  final String label;
+  final int start;
+  final int end;
 }

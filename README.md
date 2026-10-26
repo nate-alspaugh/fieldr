@@ -7,16 +7,48 @@ industrial B2B field-sales reps (truck/trailer, heavy equipment, tire, HVAC).
 > dropped ball, checks you covered what you meant to, and remembers everything so
 > you (and, if you want, your manager) can find it later.
 
-Built with **Flutter** (Android-first, cross-platform) and **Gemma 4 E2B** running
-**on-device** via `flutter_gemma` + LiteRT-LM — audio in, coverage + follow-ups out,
-nothing leaves the phone.
+Built with **Flutter**, Android-first. Speech recognition runs on-device via
+**sherpa-onnx** streaming Zipformer; coverage matching runs on-device via
+**EmbeddingGemma 2**. One-time model download at setup, then it works with no network
+at all.
 
-## Status: SPIKE
+## Run it
 
-The repo currently holds a **de-risk spike**, not v1. It exists to answer three
-questions before any real architecture is built. See **[SPIKE.md](SPIKE.md)** to run
-it, and **[field-note-design.md](field-note-design.md)** for the full product/strategy
-design doc (the source of truth).
+```bash
+flutter devices
+flutter run --release
+```
 
-All spike code is quarantined under `lib/spike/` and is disposable. v1 begins only
-after the spike clears the bar.
+First launch pulls ~210 MB of models over wifi. After that, fully offline.
+
+## Where things are
+
+See **[architecture.md](architecture.md)** — the two core nouns (entry, coverage
+checklist), the pipeline, what is built, what is not, and the phase plan.
+
+```
+lib/
+├── coverage_checklist.dart   entry + checklist data, JSON both ways
+├── checklist_source.dart     where a checklist comes from
+├── transcriber.dart          the speech seam
+├── sherpa_transcriber.dart   mic -> PCM -> streaming ASR
+├── coverage_matcher.dart     transcript -> covered items
+├── model_store.dart          download once, offline after
+├── model_config.dart         model URLs and tuning knobs
+├── entry_screen.dart         live ticks + the miss report
+├── main.dart                 engine registration
+└── diag_log.dart             on-device log
+```
+
+## Status
+
+The capture loop works: streaming transcription, live coverage ticks, and an
+end-of-entry report of what got missed. Follow-up extraction, persistence, and search
+are not built yet — see architecture.md for the gaps and the order they land in.
+
+## Licence
+
+Not yet chosen — the repo has no LICENSE file, which means all rights reserved until
+one is added. The on-device models are Apache 2.0, and EmbeddingGemma 2 deployments
+must also follow Google's
+[Gemma Prohibited Use Policy](https://ai.google.dev/gemma/prohibited_use_policy).
