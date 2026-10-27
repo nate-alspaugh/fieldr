@@ -3,12 +3,22 @@ library;
 enum Coverage { pending, covered }
 
 class ChecklistItem {
-  ChecklistItem({required this.label, String? criteria})
-      : criteria = criteria ?? label;
+  ChecklistItem({
+    required this.label,
+    String? criteria,
+    this.examples = '',
+  }) : criteria = criteria ?? label;
 
   String label;
 
   String criteria;
+
+  String examples;
+
+  List<String> get exampleLines => [
+        for (final line in examples.split('\n'))
+          if (line.trim().isNotEmpty) line.trim(),
+      ];
 
   Coverage status = Coverage.pending;
 
@@ -27,11 +37,13 @@ class ChecklistItem {
   factory ChecklistItem.fromJson(Map<String, dynamic> json) => ChecklistItem(
         label: json['label'] as String,
         criteria: json['criteria'] as String?,
+        examples: json['examples'] as String? ?? '',
       );
 
   Map<String, dynamic> toJson() => {
         'label': label,
         'criteria': criteria,
+        'examples': examples,
       };
 }
 

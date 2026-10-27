@@ -32,25 +32,33 @@ class JsonChecklistSource implements ChecklistSource {
 
 const List<Map<String, dynamic>> _builtIn = [
   {
-    'id': 'first-call-v4',
-    'name': 'First call',
+    'id': 'topic-coverage-v1',
+    'name': 'Topic coverage',
     'items': [
       {
         'label': 'Contact',
-        'criteria': 'The person the rep actually talked to at this stop — the '
-            'main subject of the conversation. A name, a role, or "the guy at '
-            'the counter" all count, as long as it is who they spoke with.',
+        'criteria': 'Who they actually talked to. A name, a job title, '
+            'even "the guy at the counter".',
+        'examples': 'talked to the new ops manager\n'
+            'caught the owner on his way out\n'
+            'sat down with their parts guy',
       },
       {
         'label': 'Financing',
-        'criteria': 'Paying for it came up: financing, a payment plan, '
-            'credit terms, a lease. A bad year or a tight budget is not this.',
+        'criteria': 'How they would pay for it came up: financing, a '
+            'payment plan, credit terms, a lease.',
+        'examples': 'they asked about financing\n'
+            'we set them up on a payment plan\n'
+            'he wanted the lease terms\n'
+            'talked through credit with him',
       },
       {
         'label': 'Next visit',
-        'criteria': 'A day, date or time was named: tuesday, the 14th, next '
-            'week, 9am. Setting something up with no day named does not '
-            'count, and nor does coming back some time.',
+        'criteria': 'A day, date or time was named: tuesday, the 14th, '
+            'next week, 9am.',
+        'examples': 'will swing over there next thursday\n'
+            'booked him for the 14th at nine\n'
+            'back here tuesday morning',
       },
     ],
   },

@@ -12,7 +12,6 @@ import 'entry_archive.dart';
 import 'main.dart';
 import 'model_config.dart';
 import 'prompt_screen.dart';
-import 'prompt_store.dart';
 import 'diag_log.dart';
 import 'sherpa_transcriber.dart';
 import 'transcriber.dart';
@@ -34,6 +33,7 @@ class _EntryScreenState extends State<EntryScreen> {
   CoverageChecklist? _checklist;
   final Map<ChecklistItem, TextEditingController> _labelControllers = {};
   final Map<ChecklistItem, TextEditingController> _criteriaControllers = {};
+  final Map<ChecklistItem, TextEditingController> _examplesControllers = {};
 
   _Phase _phase = _Phase.idle;
   String _status = 'Tap Set up to download the models. One time, then offline.';
@@ -77,6 +77,9 @@ class _EntryScreenState extends State<EntryScreen> {
     for (final c in _criteriaControllers.values) {
       c.dispose();
     }
+    for (final c in _examplesControllers.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -98,6 +101,10 @@ class _EntryScreenState extends State<EntryScreen> {
   TextEditingController _criteriaFor(ChecklistItem item) =>
       _criteriaControllers.putIfAbsent(
           item, () => TextEditingController(text: item.criteria));
+
+  TextEditingController _examplesFor(ChecklistItem item) =>
+      _examplesControllers.putIfAbsent(
+          item, () => TextEditingController(text: item.examples));
 
   Future<void> _prepare() async {
     setState(() {
@@ -209,16 +216,25 @@ class _EntryScreenState extends State<EntryScreen> {
 
     final full = _asr.transcript.value.trim();
     _note(full);
-    final fresh = _delta(full);
+    var fresh = _delta(full);
+    var fedUpTo = full;
+    if (_judge.wholeWords && !force) {
+      final cut = fresh.lastIndexOf(RegExp(r'\s'));
+      if (cut < 0) return;
+      final tail = fresh.length - cut - 1;
+      fresh = fresh.substring(0, cut);
+      fedUpTo = full.substring(0, full.length - tail);
+    }
     if (fresh.trim().length < _minJudgeChars && !force) return;
     if (fresh.trim().isEmpty) return;
 
     _judging = true;
-    _fed = full;
+    _fed = fedUpTo;
     try {
       final verdict = await _judge.feed(
         fresh,
         [for (final p in pending) p.label],
+        soFar: full,
       );
       _judged++;
       if (!mounted) return;
@@ -288,6 +304,13 @@ class _EntryScreenState extends State<EntryScreen> {
                 '"${item.evidence}"');
             item.confirmed = true;
           }
+          final was = item.evidence;
+          if (was == null) continue;
+          final exact = CoverageJudge.verbatimFrom(was, transcript);
+          if (exact != null && exact != was) {
+            DiagLog.line('FNSNAP ${item.label} "$was" -> "$exact"');
+            item.evidence = exact;
+          }
         }
       });
     } catch (e) {
@@ -313,19 +336,18 @@ class _EntryScreenState extends State<EntryScreen> {
   }
 
   Future<void> _editPrompt() async {
-    final current = _judge.isReady ? _judge.template : await PromptStore.load();
+    if (!_judge.isReady) await _judge.reloadTemplate();
     if (!mounted) return;
     final saved = await Navigator.of(context).push<bool>(
       patchRoute<bool>(
         Tokens.of(context),
         (_) => PromptScreen(
-          initial: current,
-          itemsBlock: CoverageJudge.itemsBlockFor(
-            _checklist?.pending ?? const [],
-          ),
-          sampleSentence: _spoken.isEmpty
-              ? 'met with rick over at springsteen trucking'
-              : _spoken.first.text,
+          initialContext: _judge.context,
+          initialBriefing: _judge.briefing,
+          initialFinal: _judge.finalTemplate,
+          items: _checklist?.items ?? const [],
+          transcriptSample: _asr.transcript.value.trim(),
+          scope: _judge.scope,
         ),
       ),
     );
@@ -386,16 +408,6 @@ class _EntryScreenState extends State<EntryScreen> {
     setState(() => checklist.items.add(ChecklistItem(label: '', criteria: '')));
   }
 
-  void _removeItem(ChecklistItem item) {
-    final checklist = _checklist;
-    if (checklist == null) return;
-    setState(() {
-      checklist.items.remove(item);
-      _labelControllers.remove(item)?.dispose();
-      _criteriaControllers.remove(item)?.dispose();
-    });
-  }
-
   bool get _editable =>
       _phase != _Phase.recording && !_replaying && !_finalising;
 
@@ -438,7 +450,7 @@ class _EntryScreenState extends State<EntryScreen> {
                     child: ListView(
                       padding: EdgeInsets.all(t.gutter),
                       children: [
-                        const MicroLabel('what to cover'),
+                        const MicroLabel('topic coverage'),
                         SizedBox(height: t.labelGap),
                         for (final item in checklist.items) _itemCard(item),
                         if (_editable)
@@ -483,22 +495,47 @@ class _EntryScreenState extends State<EntryScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(t.s16, t.s12, t.s16, t.s16),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: EdgeInsets.only(top: _editable ? 18 : 5),
-                    child: Jewel(
+            Pressable(
+              onPressed: _editable ? () => _openSheet(item) : null,
+              builder: (context, pressed) => Padding(
+                padding: EdgeInsets.fromLTRB(t.s16, t.s12, t.s12, t.s12),
+                child: Row(
+                  children: [
+                    Jewel(
                       family: ticked ? t.affirmative : t.neutral,
                       label: ticked ? 'covered' : 'not covered yet',
                     ),
-                  ),
-                  SizedBox(width: t.s12),
-                  Expanded(child: _itemBody(item, provisional)),
-                  if (_editable) _removeButton(item),
-                ],
+                    SizedBox(width: t.s12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          AnimatedDefaultTextStyle(
+                            duration: motion(context, t.standard),
+                            curve: t.curve,
+                            style: t.identity.copyWith(
+                              color: provisional ? t.ink2 : t.ink,
+                            ),
+                            child: Text(
+                              item.label.trim().isEmpty
+                                  ? 'Untitled topic'
+                                  : item.label,
+                            ),
+                          ),
+                          if (item.criteria.trim().isNotEmpty)
+                            Text(
+                              item.criteria,
+                              style: t.caption,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (_editable)
+                      Icon(Icons.chevron_right, size: 18, color: t.faint),
+                  ],
+                ),
               ),
             ),
             if (ticked && item.evidence != null)
@@ -509,68 +546,45 @@ class _EntryScreenState extends State<EntryScreen> {
     );
   }
 
-  Widget _itemBody(ChecklistItem item, bool provisional) {
+  Future<void> _openSheet(ChecklistItem item) async {
     final t = Tokens.of(context);
-    if (_editable) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextField(
-            controller: _labelFor(item),
-            onChanged: (v) => item.label = v,
-            style: t.identity,
-            decoration: const InputDecoration(hintText: 'What to cover'),
-          ),
-          SizedBox(height: t.s8),
-          TextField(
-            controller: _criteriaFor(item),
-            onChanged: (v) => item.criteria = v,
-            maxLines: null,
-            style: t.secondary,
-            decoration: const InputDecoration(
-              hintText: 'What counts as covering it',
-            ),
-          ),
-        ],
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        AnimatedDefaultTextStyle(
-          duration: motion(context, t.standard),
-          curve: t.curve,
-          style: t.identity.copyWith(color: provisional ? t.ink2 : t.ink),
-          child: Text(item.label),
-        ),
-        if (item.criteria.trim().isNotEmpty) ...[
-          SizedBox(height: t.s4),
-          Text(item.criteria, style: t.secondary),
-        ],
-      ],
-    );
-  }
-
-  Widget _removeButton(ChecklistItem item) {
-    final t = Tokens.of(context);
-    return Pressable(
-      onPressed: () => _removeItem(item),
-      builder: (context, pressed) => SizedBox(
-        width: t.tapTarget,
-        height: t.tapTarget,
-        child: Semantics(
-          button: true,
-          label: 'remove ${item.label}',
-          child: Center(
-            child: Icon(
-              Icons.close,
-              size: 16,
-              color: pressed ? t.ink2 : t.faint,
-            ),
-          ),
-        ),
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: t.scrim,
+      builder: (sheetContext) => _TopicSheet(
+        item: item,
+        label: _labelFor(item),
+        criteria: _criteriaFor(item),
+        examples: _examplesFor(item),
+        onRemove: () {
+          Navigator.of(sheetContext).pop();
+          _removeWithUndo(item);
+        },
       ),
     );
+    if (mounted) setState(() {});
+  }
+
+  void _removeWithUndo(ChecklistItem item) {
+    final checklist = _checklist;
+    if (checklist == null) return;
+    final at = checklist.items.indexOf(item);
+    if (at < 0) return;
+    setState(() => checklist.items.removeAt(at));
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('Removed ${item.label}'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () =>
+                setState(() => checklist.items.insert(at, item)),
+          ),
+        ),
+      );
   }
 
   Widget _evidenceBand(ChecklistItem item, bool provisional) {
@@ -711,4 +725,137 @@ class _Snapshot {
 
   final int atMs;
   final String text;
+}
+
+class _TopicSheet extends StatefulWidget {
+  const _TopicSheet({
+    required this.item,
+    required this.label,
+    required this.criteria,
+    required this.examples,
+    required this.onRemove,
+  });
+
+  final ChecklistItem item;
+  final TextEditingController label;
+  final TextEditingController criteria;
+  final TextEditingController examples;
+  final VoidCallback onRemove;
+
+  @override
+  State<_TopicSheet> createState() => _TopicSheetState();
+}
+
+class _TopicSheetState extends State<_TopicSheet> {
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final corners = BorderRadius.vertical(top: Radius.circular(t.r2Xl));
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Plane(
+        fill: t.surface,
+        radius: corners,
+        shadows: t.e4,
+        rim: t.rimAlpha,
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(t.s20, t.s12, t.s20, t.s20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: SizedBox(
+                    width: 32,
+                    height: 4,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: t.line,
+                        borderRadius: BorderRadius.circular(t.rFull),
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(height: t.s20),
+                const MicroLabel('topic'),
+                SizedBox(height: t.s8),
+                TextField(
+                  controller: widget.label,
+                  onChanged: (v) => setState(() => widget.item.label = v),
+                  style: t.identity,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(hintText: 'Next visit'),
+                ),
+                SizedBox(height: t.s16),
+                const MicroLabel('what it means'),
+                SizedBox(height: t.s8),
+                TextField(
+                  controller: widget.criteria,
+                  onChanged: (v) => widget.item.criteria = v,
+                  maxLines: null,
+                  style: t.body.copyWith(color: t.ink),
+                  decoration: const InputDecoration(
+                    hintText: 'A day, date or time was named',
+                    helperMaxLines: 3,
+                    helperText: 'Name the words you expect to hear. '
+                        'Concrete beats abstract.',
+                  ),
+                ),
+                SizedBox(height: t.s16),
+                const MicroLabel('sounds like'),
+                SizedBox(height: t.s8),
+                TextField(
+                  controller: widget.examples,
+                  onChanged: (v) => widget.item.examples = v,
+                  maxLines: null,
+                  style: t.data.copyWith(color: t.ink2),
+                  decoration: const InputDecoration(
+                    hintText: 'will swing over there next thursday',
+                    helperMaxLines: 2,
+                    helperText: 'One phrase per line.',
+                  ),
+                ),
+                SizedBox(height: t.s24),
+                Row(
+                  children: [
+                    Pressable(
+                      onPressed: widget.onRemove,
+                      builder: (context, pressed) => Plane(
+                        fill: pressed ? t.destructive.wash : t.surface,
+                        radius: BorderRadius.circular(t.rMd),
+                        border: Border.all(
+                          color: t.destructive.dark.withValues(alpha: 0.35),
+                          width: t.hairline,
+                        ),
+                        shadows: pressed ? t.e0 : t.e1,
+                        duration: t.press,
+                        padding: EdgeInsets.symmetric(horizontal: t.s20),
+                        child: SizedBox(
+                          height: t.tapTarget,
+                          child: Center(
+                            child: Text(
+                              'Remove',
+                              style: t.bodyStrong
+                                  .copyWith(color: t.destructive.dark),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    PrimaryButton(
+                      label: 'Done',
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

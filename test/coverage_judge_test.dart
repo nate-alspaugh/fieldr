@@ -5,6 +5,12 @@ import 'package:field_note_capture/coverage_checklist.dart';
 import 'package:field_note_capture/coverage_judge.dart';
 
 void main() {
+  _verbatimTests();
+
+  _collidingQuoteTests();
+
+  _topicBlockTests();
+
   test('pending drops ticked items so the judge stops being asked', () async {
     final list = (await const BuiltInChecklistSource().load()).first;
     expect(list.pending, hasLength(3));
@@ -142,5 +148,104 @@ void main() {
     expect(CoverageJudge.quoteIsRealIn('next wednesday', said), isTrue);
     expect(CoverageJudge.quoteIsRealIn('the order', said), isFalse);
     expect(CoverageJudge.quoteIsRealIn('order', said), isFalse);
+  });
+}
+
+void _topicBlockTests() {
+  test('a topic with examples shows them to the model', () {
+    final block = CoverageJudge.blockFor(ChecklistItem(
+      label: 'Next visit',
+      criteria: 'A specific day or time to come back.',
+      examples: 'will swing over there next thursday\nback here tuesday morning',
+    ));
+    expect(block, contains('TOPIC: Next visit'));
+    expect(block, contains('WHAT IT MEANS: A specific day or time to come back.'));
+    expect(block, contains('SOUNDS LIKE: "will swing over there next thursday"; '
+        '"back here tuesday morning"'));
+  });
+
+  test('a topic with no examples omits the SOUNDS LIKE line entirely', () {
+    final block = CoverageJudge.blockFor(ChecklistItem(
+      label: 'Financing',
+      criteria: 'How they would pay for it came up.',
+    ));
+    expect(block, contains('TOPIC: Financing'));
+    expect(block, isNot(contains('SOUNDS LIKE')));
+  });
+
+  test('blank example lines are dropped, not sent as empty quotes', () {
+    final item = ChecklistItem(
+      label: 'Contact',
+      criteria: 'Who they talked to.',
+      examples: 'caught the owner\n\n   \ntalked to the ops manager\n',
+    );
+    expect(item.exampleLines,
+        ['caught the owner', 'talked to the ops manager']);
+    expect(CoverageJudge.blockFor(item),
+        contains('SOUNDS LIKE: "caught the owner"; "talked to the ops manager"'));
+  });
+}
+
+void _collidingQuoteTests() {
+  test('one phrase cannot be the proof for two different topics', () {
+    final kept = CoverageJudge.dropCollidingQuotes(const [
+      CoverageHit(label: 'Contact', quote: 'we opened up our payment plans for them'),
+      CoverageHit(label: 'Financing', quote: 'opened up our payment plans for them'),
+      CoverageHit(label: 'Next visit', quote: 'i am heading back next wednesday'),
+    ]);
+    expect([for (final h in kept) h.label], ['Next visit']);
+  });
+
+  test('distinct quotes all survive', () {
+    final hits = const [
+      CoverageHit(label: 'Contact', quote: 'rick over at springsteen trucking'),
+      CoverageHit(label: 'Financing', quote: 'opened up our payment plans'),
+      CoverageHit(label: 'Next visit', quote: 'i am heading back next wednesday'),
+    ];
+    expect(CoverageJudge.dropCollidingQuotes(hits).length, 3);
+  });
+
+  test('punctuation and case do not hide a collision', () {
+    final kept = CoverageJudge.dropCollidingQuotes(const [
+      CoverageHit(label: 'Contact', quote: 'Payment Plans, for them!'),
+      CoverageHit(label: 'Financing', quote: 'payment plans for them'),
+    ]);
+    expect(kept, isEmpty);
+  });
+}
+
+void _verbatimTests() {
+  const clean = 'with rick over at springsteen trucking they are going '
+      'through a hard quarter this year it was a good talk though we '
+      'opened up our payment plans for them and i am heading back next '
+      'wednesday to finish the';
+
+  test('a seam the model invented is healed back to the real words', () {
+    expect(CoverageJudge.verbatimFrom('we open ed up our payment plan', clean),
+        'we opened up our payment plans');
+  });
+
+  test('a quote cut mid-word grows out to the whole word', () {
+    expect(CoverageJudge.verbatimFrom('rick over at spr', clean),
+        'rick over at springsteen');
+  });
+
+  test('a quote that is not in the transcript is refused', () {
+    expect(CoverageJudge.verbatimFrom('he signed the contract today', clean),
+        isNull);
+  });
+
+  test('an already-exact quote comes back unchanged', () {
+    expect(CoverageJudge.verbatimFrom('next wednesday', clean),
+        'next wednesday');
+  });
+
+  test('casing and punctuation in the model reply do not block the match', () {
+    expect(CoverageJudge.verbatimFrom('"Opened Up, Our Payment Plans!"', clean),
+        'opened up our payment plans');
+  });
+
+  test('the two-word floor still rejects a one-word quote', () {
+    expect(CoverageJudge.verbatimFrom('wednesday', clean), isNull);
   });
 }

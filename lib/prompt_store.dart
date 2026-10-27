@@ -4,73 +4,147 @@ import 'package:path_provider/path_provider.dart';
 
 import 'diag_log.dart';
 
-class PromptStore {
-  static const String briefingDefault = '''
-You are watching a field sales rep recap a visit. I will feed you their words
-as they speak, a few at a time. The text is live: no punctuation, no capitals,
-often cut off mid-word.
+enum JudgeScope {
+  chunk(
+    'After every chunk I send, answer with any topic that the words I just '
+    'sent prove is covered. Quote only from the chunk I just sent, word for '
+    'word, at least three words.',
+  ),
+  anchored(
+    'After every chunk I send, answer with any topic that everything said so '
+    'far now proves is covered. Quote word for word from anything said so '
+    'far, at least three words, and the quote must include some of the words '
+    'I just sent.',
+  ),
+  full(
+    'After every chunk I send, answer with any topic that everything said so '
+    'far proves is covered. Quote word for word from anything said so far, '
+    'at least three words.',
+  );
 
-These are the points they must cover:
+  const JudgeScope(this.rule);
+
+  final String rule;
+}
+
+enum PromptSlot {
+  context('prompt-context.txt'),
+  briefing('prompt.txt'),
+  finalPass('prompt-final.txt');
+
+  const PromptSlot(this.fileName);
+
+  final String fileName;
+
+  String get fallback => switch (this) {
+        PromptSlot.context => PromptStore.contextDefault,
+        PromptSlot.briefing => PromptStore.briefingDefault,
+        PromptSlot.finalPass => PromptStore.finalPassDefault,
+      };
+}
+
+class PromptStore {
+  static const String contextDefault =
+      'The speaker is a field sales rep recapping a visit to a customer site.';
+
+  static const String briefingDefault = '''
+You are a coverage reviewer. I will feed you a transcript a few words at a
+time, as it is spoken. The text is live: no punctuation, no capitals, often
+cut off mid-word.
+
+{{context}}
+
+These are the topics to listen for:
 {{items}}
 
-After every chunk I send, answer with any point that the words I just sent
-prove is covered. Use this shape, one per line:
+{{rule}} Mentioning something in passing is not the same as covering the
+topic. If the new words prove nothing, answer NONE. Most chunks are NONE.
+Never repeat a topic you have already named.
 
-point name | their exact words
+Answer with nothing but lines in this exact shape:
 
-Quote only from the chunk I just sent, word for word, at least three words.
-Mentioning a person or a topic is not the same as covering a point. If the new
-words prove nothing, answer NONE. Most chunks are NONE. Never repeat a point
-you have already named.
+topic name | their exact words
 
 Say READY and nothing else.''';
 
   static const String finalPassDefault = '''
-A field sales rep just finished recapping a visit. Here is everything they
-said, start to finish:
+A recording just finished. Here is the whole transcript, start to finish:
 
 """
 {{transcript}}
 """
 
-The points they were meant to cover:
+{{context}}
+
+The topics that were meant to come up:
 {{items}}
 
-Now you have the whole thing. For every point the transcript covers, give
-the single best proof - the words that most clearly show it. One per line:
+Now you have the whole thing. For every topic the transcript covers, give
+the single best proof - the words that most clearly show it. One per line,
+and never reuse the same quote for two topics:
 
-point name | their exact words
+topic name | their exact words
 
-Quote word for word from the transcript above. Leave out any point the
+Quote word for word from the transcript above. Leave out any topic the
 transcript does not cover. If none are covered, answer NONE.''';
 
-  static Future<File> _file() async {
-    final dir = await getExternalStorageDirectory() ??
-        await getApplicationSupportDirectory();
-    return File('${dir.path}/prompt.txt');
+  static Future<JudgeScope> loadScope() async {
+    try {
+      final dir = await getExternalStorageDirectory() ??
+          await getApplicationSupportDirectory();
+      final file = File('${dir.path}/judge-scope.txt');
+      if (file.existsSync()) {
+        final want = file.readAsStringSync().trim();
+        for (final scope in JudgeScope.values) {
+          if (scope.name == want) return scope;
+        }
+      }
+    } catch (e) {
+      DiagLog.line('FNPROMPT scope load failed: $e');
+    }
+    return JudgeScope.full;
   }
 
-  static Future<String> load() async {
+  static Future<bool> loadWholeWords() async {
     try {
-      final file = await _file();
+      final dir = await getExternalStorageDirectory() ??
+          await getApplicationSupportDirectory();
+      final file = File('${dir.path}/whole-words.txt');
+      if (file.existsSync()) {
+        return file.readAsStringSync().trim() == 'on';
+      }
+    } catch (e) {
+      DiagLog.line('FNPROMPT wholeWords load failed: $e');
+    }
+    return false;
+  }
+
+  static Future<File> _file(PromptSlot slot) async {
+    final dir = await getExternalStorageDirectory() ??
+        await getApplicationSupportDirectory();
+    return File('${dir.path}/${slot.fileName}');
+  }
+
+  static Future<String> load(PromptSlot slot) async {
+    try {
+      final file = await _file(slot);
       if (file.existsSync()) {
         final raw = file.readAsStringSync();
         if (raw.trim().isNotEmpty) return raw;
       }
     } catch (e) {
-      DiagLog.line('FNPROMPT load failed: $e');
+      DiagLog.line('FNPROMPT load ${slot.name} failed: $e');
     }
-    return briefingDefault;
+    return slot.fallback;
   }
 
-  static Future<void> save(String template) async {
+  static Future<void> save(PromptSlot slot, String template) async {
     try {
-      final file = await _file();
+      final file = await _file(slot);
       file.writeAsStringSync(template);
-      DiagLog.line('FNPROMPT saved ${template.length} chars '
-          'quoted=${template.contains('words from the text')}');
+      DiagLog.line('FNPROMPT saved ${slot.name} ${template.length} chars');
     } catch (e) {
-      DiagLog.line('FNPROMPT save failed: $e');
+      DiagLog.line('FNPROMPT save ${slot.name} failed: $e');
     }
   }
 }

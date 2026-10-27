@@ -24,7 +24,15 @@ class JudgeVerdict {
 class CoverageJudge {
   InferenceModel? _model;
 
-  String _template = PromptStore.briefingDefault;
+  String _context = PromptStore.contextDefault;
+
+  String _briefing = PromptStore.briefingDefault;
+
+  String _finalTemplate = PromptStore.finalPassDefault;
+
+  JudgeScope _scope = JudgeScope.chunk;
+
+  bool _wholeWords = true;
 
   InferenceChat? _chat;
 
@@ -32,16 +40,28 @@ class CoverageJudge {
 
   bool get isReady => _model != null;
 
-  String get template => _template;
+  String get context => _context;
+
+  String get briefing => _briefing;
+
+  String get finalTemplate => _finalTemplate;
+
+  JudgeScope get scope => _scope;
+
+  bool get wholeWords => _wholeWords;
 
   Future<void> reloadTemplate() async {
-    _template = await PromptStore.load();
+    _context = await PromptStore.load(PromptSlot.context);
+    _briefing = await PromptStore.load(PromptSlot.briefing);
+    _finalTemplate = await PromptStore.load(PromptSlot.finalPass);
+    _scope = await PromptStore.loadScope();
+    _wholeWords = await PromptStore.loadWholeWords();
   }
 
   Future<void> ensureReady({
     void Function(String what, int percent)? onDownload,
   }) async {
-    _template = await PromptStore.load();
+    await reloadTemplate();
     const small = ModelConfig.useSmallJudge;
     const big = ModelConfig.useBigJudge;
     final fileName = small
@@ -94,7 +114,12 @@ class CoverageJudge {
     final model = _model;
     if (model == null) throw StateError('Call ensureReady() before watching.');
     await endWatching();
-    final brief = _template.replaceAll('{{items}}', itemsBlockFor(items));
+    final brief = assemble(
+      _briefing,
+      context: _context,
+      items: items,
+      rule: _scope.rule,
+    );
     final sw = Stopwatch()..start();
     final chat = await model.createChat(maxOutputTokens: 64);
     await chat.addQueryChunk(Message.text(text: brief, isUser: true));
@@ -105,7 +130,8 @@ class CoverageJudge {
     sw.stop();
     _chat = chat;
     _turns = 0;
-    DiagLog.line('FNWATCH briefed ${brief.length} chars '
+    DiagLog.line('FNWATCH briefed scope=${_scope.name} '
+        'wholeWords=$_wholeWords ${brief.length} chars '
         '${sw.elapsedMilliseconds}ms ctxTok=${chat.currentTokens} '
         'said="${_clip(ack.toString())}"');
   }
@@ -119,9 +145,12 @@ class CoverageJudge {
     if (transcript.trim().isEmpty || items.isEmpty) {
       return const JudgeVerdict(hits: [], millis: 0);
     }
-    final prompt = PromptStore.finalPassDefault
-        .replaceAll('{{transcript}}', transcript.trim())
-        .replaceAll('{{items}}', itemsBlockFor(items));
+    final prompt = assemble(
+      _finalTemplate,
+      context: _context,
+      items: items,
+      transcript: transcript.trim(),
+    );
     final sw = Stopwatch()..start();
     final chat = await model.createChat(maxOutputTokens: 160);
     await chat.addQueryChunk(Message.text(text: prompt, isUser: true));
@@ -143,17 +172,24 @@ class CoverageJudge {
     final hits = <CoverageHit>[];
     final rejected = <String>[];
     for (final hit in claimed) {
-      if (quoteIsRealIn(hit.quote, transcript)) {
-        hits.add(hit);
-      } else {
+      final exact = verbatimFrom(hit.quote, transcript);
+      if (exact == null) {
         rejected.add('${hit.label}<-"${_clip(hit.quote)}"');
+      } else {
+        hits.add(CoverageHit(label: hit.label, quote: exact));
+      }
+    }
+    final kept = dropCollidingQuotes(hits);
+    for (final hit in hits) {
+      if (!kept.contains(hit)) {
+        rejected.add('${hit.label}<-shared"${_clip(hit.quote)}"');
       }
     }
     DiagLog.line('FNFINAL ${sw.elapsedMilliseconds}ms prompt=${prompt.length} '
-        'outTok=$outTokens hits=${[for (final h in hits) h.label]} '
+        'outTok=$outTokens hits=${[for (final h in kept) h.label]} '
         '${rejected.isEmpty ? '' : 'rejected=$rejected '}'
         'raw="${_clip(raw)}"');
-    return JudgeVerdict(hits: hits, millis: sw.elapsedMilliseconds);
+    return JudgeVerdict(hits: kept, millis: sw.elapsedMilliseconds);
   }
 
   Future<void> endWatching() async {
@@ -180,7 +216,7 @@ class CoverageJudge {
   Future<JudgeVerdict> feed(
     String newWords,
     List<String> known, {
-    String freshWords = '',
+    String soFar = '',
   }) async {
     final chat = _chat;
     if (chat == null) throw StateError('Call beginWatching() before feed().');
@@ -206,17 +242,21 @@ class CoverageJudge {
     final claimed = parseLines(raw, known);
     final hits = <CoverageHit>[];
     final rejected = <String>[];
-    final fresh = freshWords.isEmpty ? newWords : freshWords;
+    final wide = _scope != JudgeScope.chunk && soFar.trim().isNotEmpty;
+    final source = wide ? soFar : newWords;
+    final anchored = _scope != JudgeScope.full;
     for (final hit in claimed) {
-      if (!quoteIsRealIn(hit.quote, newWords)) {
+      final exact = verbatimFrom(hit.quote, source);
+      if (exact == null) {
         rejected.add('${hit.label}<-"${_clip(hit.quote)}"');
-      } else if (!quoteIncludesNew(hit.quote, fresh)) {
+      } else if (anchored && !quoteIncludesNew(hit.quote, newWords)) {
         rejected.add('${hit.label}<-old"${_clip(hit.quote)}"');
       } else {
-        hits.add(hit);
+        hits.add(CoverageHit(label: hit.label, quote: exact));
       }
     }
-    DiagLog.line('FNWATCH turn=$_turns ${sw.elapsedMilliseconds}ms '
+    DiagLog.line('FNWATCH scope=${_scope.name} turn=$_turns '
+        '${sw.elapsedMilliseconds}ms '
         'ttft=${firstTokenMs - createdMs}ms outTok=$outTokens '
         'ctxTok=${chat.currentTokens} '
         'hits=${[for (final h in hits) h.label]} '
@@ -225,10 +265,83 @@ class CoverageJudge {
     return JudgeVerdict(hits: hits, millis: sw.elapsedMilliseconds);
   }
 
-  static String itemsBlockFor(List<ChecklistItem> pending) => [
-        for (final item in pending)
-          'POINT: ${item.label}\nCOUNTS AS: ${item.criteria}',
-      ].join('\n\n');
+  static String assemble(
+    String template, {
+    required String context,
+    required List<ChecklistItem> items,
+    String transcript = '',
+    String rule = '',
+  }) =>
+      template
+          .replaceAll('{{context}}', context.trim())
+          .replaceAll('{{rule}}', rule)
+          .replaceAll('{{items}}', itemsBlockFor(items))
+          .replaceAll('{{transcript}}', transcript);
+
+  static String itemsBlockFor(List<ChecklistItem> pending) =>
+      [for (final item in pending) blockFor(item)].join('\n\n');
+
+  static String blockFor(ChecklistItem item) {
+    final lines = [
+      'TOPIC: ${item.label}',
+      'WHAT IT MEANS: ${item.criteria}',
+    ];
+    final examples = item.exampleLines;
+    if (examples.isNotEmpty) {
+      lines.add('SOUNDS LIKE: ${examples.map((e) => '"$e"').join('; ')}');
+    }
+    return lines.join('\n');
+  }
+
+  static final RegExp _wordChar = RegExp(r'[a-z0-9]');
+
+  static String? verbatimFrom(String quote, String source) {
+    if (!quoteIsRealIn(quote, source)) return null;
+    final map = <int>[];
+    final flat = StringBuffer();
+    for (var i = 0; i < source.length; i++) {
+      final c = source[i].toLowerCase();
+      if (_wordChar.hasMatch(c)) {
+        flat.write(c);
+        map.add(i);
+      }
+    }
+    final needle = _flatten(quote);
+    if (needle.isEmpty) return null;
+    final at = flat.toString().indexOf(needle);
+    if (at < 0) return null;
+    var start = map[at];
+    var end = map[at + needle.length - 1] + 1;
+    while (start > 0 && _wordChar.hasMatch(source[start - 1].toLowerCase())) {
+      start--;
+    }
+    while (end < source.length && _wordChar.hasMatch(source[end].toLowerCase())) {
+      end++;
+    }
+    final exact = source.substring(start, end).trim();
+    return exact.isEmpty ? null : exact;
+  }
+
+  static List<CoverageHit> dropCollidingQuotes(List<CoverageHit> hits) {
+    final flat = [for (final h in hits) _flatten(h.quote)];
+    final shared = <int>{};
+    for (var i = 0; i < hits.length; i++) {
+      for (var j = i + 1; j < hits.length; j++) {
+        if (hits[i].label == hits[j].label) continue;
+        final a = flat[i];
+        final b = flat[j];
+        if (a.isEmpty || b.isEmpty) continue;
+        if (a.contains(b) || b.contains(a)) {
+          shared.add(i);
+          shared.add(j);
+        }
+      }
+    }
+    return [
+      for (var i = 0; i < hits.length; i++)
+        if (!shared.contains(i)) hits[i],
+    ];
+  }
 
   static List<CoverageHit> parseLines(String raw, List<String> known) {
     final found = <_Mark>[];
