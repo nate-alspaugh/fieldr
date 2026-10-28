@@ -16,6 +16,50 @@ class CheckResult {
   final int millis;
 }
 
+enum Change { checked, requoted, snapped }
+
+class Applied {
+  const Applied(this.change, this.item, this.was);
+
+  final Change change;
+  final ChecklistItem item;
+  final String? was;
+}
+
+List<Applied> applyCheck(
+  CoverageChecklist checklist,
+  List<TopicHit> hits,
+  String transcript,
+) {
+  final out = <Applied>[];
+  for (final hit in hits) {
+    final item = checklist.byLabel(hit.label);
+    if (item == null) continue;
+    final was = item.evidence;
+    if (item.status == Coverage.covered) {
+      if (was != hit.quote) {
+        item.evidence = hit.quote;
+        out.add(Applied(Change.requoted, item, was));
+      }
+      continue;
+    }
+    item.status = Coverage.covered;
+    item.confirmed = false;
+    item.evidence = hit.quote;
+    out.add(Applied(Change.checked, item, null));
+  }
+  for (final item in checklist.items) {
+    final was = item.evidence;
+    if (was == null) continue;
+    final exact = Quotes.verbatimFrom(was, transcript);
+    if (exact != null && exact != was) {
+      item.evidence = exact;
+      out.add(Applied(Change.snapped, item, was));
+    }
+  }
+  return out;
+}
+
 abstract class CoverageEngine {
   String get name;
 
@@ -114,9 +158,15 @@ class Quotes {
     ];
     final examples = item.exampleLines;
     if (examples.isNotEmpty) {
-      lines.add('SOUNDS LIKE: ${examples.map((e) => '"$e"').join('; ')}');
+      lines.add('MADE-UP EXAMPLES (never in the recap): '
+          '${examples.map((e) => '"$e"').join('; ')}');
     }
     return lines.join('\n');
+  }
+
+  static bool reachesEnd(String quote, String transcript) {
+    final q = flatten(quote);
+    return q.isNotEmpty && flatten(transcript).endsWith(q);
   }
 
   static String clip(String s) {

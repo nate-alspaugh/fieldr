@@ -11,6 +11,7 @@ import 'design_tokens.dart';
 import 'engine_choice.dart';
 import 'entry_archive.dart';
 import 'judge_model.dart';
+import 'lab.dart';
 import 'model_config.dart';
 import 'diag_log.dart';
 import 'sherpa_transcriber.dart';
@@ -137,6 +138,8 @@ class _EntryScreenState extends State<EntryScreen> {
         _phase = _Phase.ready;
         _status = 'Ready. Works offline from here on.';
       });
+      final checklist = _checklist;
+      if (Lab.enabled && checklist != null) await Lab.run(_engine, checklist);
     } catch (e) {
       setState(() {
         _phase = _Phase.idle;
@@ -234,7 +237,9 @@ class _EntryScreenState extends State<EntryScreen> {
     final transcript = _asr.transcript.value.trim();
     setState(() {
       _finalMs = sw.elapsedMilliseconds;
-      _snapQuotes(checklist, transcript);
+      for (final applied in applyCheck(checklist, const [], transcript)) {
+        _logApplied(applied, _nowMs);
+      }
       for (final item in checklist.items) {
         item.confirmed = true;
       }
@@ -299,35 +304,9 @@ class _EntryScreenState extends State<EntryScreen> {
       final landedAt = _nowMs;
       setState(() {
         if (result.millis > 0) _lastJudgeMs = result.millis;
-        for (final hit in result.hits) {
-          final item = checklist.byLabel(hit.label);
-          if (item == null) continue;
-          if (item.status == Coverage.covered) {
-            if (item.evidence != hit.quote) {
-              DiagLog.line('FNREQUOTE live ${item.label} '
-                  'was="${item.evidence}" now="${hit.quote}" '
-                  'tickAt=${landedAt}ms');
-              item.evidence = hit.quote;
-            }
-            continue;
-          }
-          item.status = Coverage.covered;
-          item.confirmed = false;
-          item.evidence = hit.quote;
-          final said = _firstSeen(hit.quote);
-          if (said != null) {
-            _lastLagMs = landedAt - said;
-            DiagLog.line('FNLAG ${hit.label} ${landedAt - said}ms '
-                'saidAt=${said}ms tickAt=${landedAt}ms quote="${hit.quote}"');
-          }
-          final spoken = _asr.spokenAtMs(hit.quote);
-          if (spoken != null) {
-            DiagLog.line('FNSPEECHLAG ${hit.label} ${landedAt - spoken}ms '
-                'spokenAt=${spoken}ms tickAt=${landedAt}ms '
-                'quote="${hit.quote}"');
-          }
+        for (final applied in applyCheck(checklist, result.hits, full)) {
+          _logApplied(applied, landedAt);
         }
-        _snapQuotes(checklist, full);
       });
     } catch (e) {
       DiagLog.line('FNCHECK failed: $e');
@@ -336,15 +315,27 @@ class _EntryScreenState extends State<EntryScreen> {
     }
   }
 
-  void _snapQuotes(CoverageChecklist checklist, String transcript) {
-    for (final item in checklist.items) {
-      final was = item.evidence;
-      if (was == null) continue;
-      final exact = Quotes.verbatimFrom(was, transcript);
-      if (exact != null && exact != was) {
-        DiagLog.line('FNSNAP ${item.label} "$was" -> "$exact"');
-        item.evidence = exact;
-      }
+  void _logApplied(Applied applied, int landedAt) {
+    final item = applied.item;
+    final quote = item.evidence ?? '';
+    switch (applied.change) {
+      case Change.requoted:
+        DiagLog.line('FNREQUOTE live ${item.label} '
+            'was="${applied.was}" now="$quote" tickAt=${landedAt}ms');
+      case Change.snapped:
+        DiagLog.line('FNSNAP ${item.label} "${applied.was}" -> "$quote"');
+      case Change.checked:
+        final said = _firstSeen(quote);
+        if (said != null) {
+          _lastLagMs = landedAt - said;
+          DiagLog.line('FNLAG ${item.label} ${landedAt - said}ms '
+              'saidAt=${said}ms tickAt=${landedAt}ms quote="$quote"');
+        }
+        final spoken = _asr.spokenAtMs(quote);
+        if (spoken != null) {
+          DiagLog.line('FNSPEECHLAG ${item.label} ${landedAt - spoken}ms '
+              'spokenAt=${spoken}ms tickAt=${landedAt}ms quote="$quote"');
+        }
     }
   }
 

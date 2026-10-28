@@ -56,8 +56,8 @@ void main() {
     final list = (await const BuiltInChecklistSource().load()).first;
     final block = Quotes.blockFor(list.byLabel('Next visit')!);
     expect(block, contains('TOPIC: Next visit'));
-    expect(block, contains('SOUNDS LIKE: "will swing over there next thursday"'));
+    expect(block, contains('MADE-UP EXAMPLES (never in the recap): "will swing over there next thursday"'));
     expect(Quotes.blockFor(ChecklistItem(label: 'Financing')),
-        isNot(contains('SOUNDS LIKE')));
+        isNot(contains("EXAMPLES")));
   });
 }
