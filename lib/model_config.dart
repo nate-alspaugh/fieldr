@@ -15,25 +15,15 @@ class ModelConfig {
 
   static const int asrThreads = 4;
 
+  static const int asrChunkShiftMs = 560;
+
+  static const bool asrEndpoints =
+      bool.fromEnvironment('FN_ASR_ENDPOINTS', defaultValue: true);
+
   static const int llmMaxTokens = 2048;
-
-  static const bool useSmallJudge = false;
-
-  static const bool useBigJudge = false;
 
   static const String llmModelFileName = 'gemma-4-E2B-it.litertlm';
 
   static const String llmModelUrl =
       'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm';
-
-  static const String bigJudgeFileName = 'gemma-4-E4B-it.litertlm';
-
-  static const String bigJudgeUrl =
-      'https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/$bigJudgeFileName';
-
-  static const String smallJudgeFileName =
-      'qwen3_0.6b_nothink_q4_block32_ekv1280.litertlm';
-
-  static const String smallJudgeUrl =
-      'https://huggingface.co/litert-community/Qwen3-0.6B-int4/resolve/main/$smallJudgeFileName';
 }

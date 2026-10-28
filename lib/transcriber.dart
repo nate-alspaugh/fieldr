@@ -15,6 +15,8 @@ abstract class Transcriber {
 
   set onSentence(void Function(String sentence, double atSec)? handler);
 
+  set onFirstMicAudio(void Function(int bufferMs)? handler);
+
   double get audioSeconds;
 
   int? spokenAtMs(String quote);

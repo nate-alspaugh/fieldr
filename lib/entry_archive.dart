@@ -60,6 +60,17 @@ class EntryArchive {
     }
   }
 
+  static Future<bool> wholeWordsSetting() async {
+    try {
+      final dir = await _dir();
+      final file = File('${dir.path}/whole-words.txt');
+      return file.existsSync() && file.readAsStringSync().trim() == 'on';
+    } catch (e) {
+      DiagLog.line('FNARCH whole-words read failed: $e');
+      return false;
+    }
+  }
+
   static Future<List<Spoken>> loadSentences() async {
     try {
       final dir = await _dir();

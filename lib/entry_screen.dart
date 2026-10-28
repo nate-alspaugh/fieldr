@@ -5,13 +5,13 @@ import 'package:permission_handler/permission_handler.dart';
 
 import 'checklist_store.dart';
 import 'coverage_checklist.dart';
-import 'coverage_judge.dart';
+import 'coverage_engine.dart';
 import 'design_parts.dart';
 import 'design_tokens.dart';
+import 'engine_choice.dart';
 import 'entry_archive.dart';
-import 'main.dart';
+import 'judge_model.dart';
 import 'model_config.dart';
-import 'prompt_screen.dart';
 import 'diag_log.dart';
 import 'sherpa_transcriber.dart';
 import 'transcriber.dart';
@@ -27,7 +27,8 @@ enum _Phase { idle, preparing, ready, recording }
 
 class _EntryScreenState extends State<EntryScreen> {
   final Transcriber _asr = SherpaTranscriber();
-  final CoverageJudge _judge = CoverageJudge();
+  final JudgeModel _model = JudgeModel();
+  late final CoverageEngine _engine = buildEngine(_model);
   final ChecklistStore _store = ChecklistStore();
 
   CoverageChecklist? _checklist;
@@ -43,11 +44,13 @@ class _EntryScreenState extends State<EntryScreen> {
 
   Timer? _judgeTimer;
   bool _judging = false;
-  String _fed = '';
+  bool _watching = false;
+  String _checked = '';
   int _judged = 0;
   int? _lastJudgeMs;
   int? _lastLagMs;
   final Stopwatch _clock = Stopwatch();
+  int _clockLeadMs = 0;
 
   static const Duration _judgeInterval = Duration(milliseconds: 250);
   static const int _minJudgeChars = 12;
@@ -61,6 +64,7 @@ class _EntryScreenState extends State<EntryScreen> {
     super.initState();
     _asr.transcript.addListener(_onTranscript);
     _asr.onSentence = _rememberSentence;
+    _asr.onFirstMicAudio = _zeroClockAtMic;
     _load();
   }
 
@@ -68,9 +72,10 @@ class _EntryScreenState extends State<EntryScreen> {
   void dispose() {
     _judgeTimer?.cancel();
     _asr.onSentence = null;
+    _asr.onFirstMicAudio = null;
     _asr.transcript.removeListener(_onTranscript);
     _asr.dispose();
-    _judge.dispose();
+    _model.dispose();
     for (final c in _labelControllers.values) {
       c.dispose();
     }
@@ -127,7 +132,7 @@ class _EntryScreenState extends State<EntryScreen> {
         });
         return;
       }
-      await _judge.ensureReady(onDownload: _onDownload);
+      await _model.ensureReady(onDownload: _onDownload);
       setState(() {
         _phase = _Phase.ready;
         _status = 'Ready. Works offline from here on.';
@@ -145,24 +150,37 @@ class _EntryScreenState extends State<EntryScreen> {
     setState(() => _status = 'Downloading $what… $percent%');
   }
 
+  void _resetEntry(CoverageChecklist checklist) {
+    _spoken.clear();
+    _snapshots.clear();
+    _checked = '';
+    _clockLeadMs = 0;
+    checklist.clear();
+  }
+
+  Future<void> _beginWatching(CoverageChecklist checklist) async {
+    final sw = Stopwatch()..start();
+    await _engine.begin(checklist.items);
+    _watching = true;
+    DiagLog.line('FNENGINE begin engine=${_engine.name} '
+        '${sw.elapsedMilliseconds}ms');
+  }
+
   Future<void> _start() async {
     final checklist = _checklist;
     if (checklist == null) return;
     await _store.save(checklist);
-    await _judge.reloadTemplate();
-    _spoken.clear();
-    _snapshots.clear();
-    _fed = '';
-    checklist.clear();
+    _resetEntry(checklist);
     setState(() {
       _judged = 0;
       _lastJudgeMs = null;
       _lastLagMs = null;
+      _finalMs = null;
       _phase = _Phase.recording;
       _status = 'Listening. Talk through the visit.';
     });
     DiagLog.line('=== ENTRY START items=${checklist.pending.length} ===');
-    await _judge.beginWatching(checklist.items);
+    await _beginWatching(checklist);
     _clock
       ..reset()
       ..start();
@@ -171,21 +189,68 @@ class _EntryScreenState extends State<EntryScreen> {
     _judgeTimer = Timer.periodic(_judgeInterval, (_) => _tick());
   }
 
+  void _zeroClockAtMic(int bufferMs) {
+    _clock
+      ..reset()
+      ..start();
+    _clockLeadMs = bufferMs;
+    DiagLog.line('FNCLOCK zeroed at first mic audio lead=${bufferMs}ms');
+  }
+
+  int get _nowMs => _clock.elapsedMilliseconds + _clockLeadMs;
+
   Future<void> _stop() async {
     _judgeTimer?.cancel();
     _judgeTimer = null;
     await _asr.stop();
-    await _tick(force: true);
-    await _judge.endWatching();
-    _clock.stop();
+    await _finishEntry();
     final checklist = _checklist;
     await EntryArchive.saveAudio(_asr.takePcm, ModelConfig.sampleRate);
     await EntryArchive.saveSentences(_spoken);
     if (!mounted) return;
     setState(() => _phase = _Phase.ready);
-    await _runFinalPass(_asr.transcript.value);
     DiagLog.line('=== ENTRY END judged=$_judged '
         'covered=${checklist?.coveredCount} ===');
+  }
+
+  Future<void> _finishEntry() async {
+    final checklist = _checklist;
+    while (_judging) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    if (mounted) {
+      setState(() {
+        _finalising = true;
+        _status = 'Reading the whole thing back…';
+      });
+    }
+    final sw = Stopwatch()..start();
+    await _tick(force: true);
+    sw.stop();
+    await _engine.end();
+    _watching = false;
+    _clock.stop();
+    if (checklist == null || !mounted) return;
+    final transcript = _asr.transcript.value.trim();
+    setState(() {
+      _finalMs = sw.elapsedMilliseconds;
+      _snapQuotes(checklist, transcript);
+      for (final item in checklist.items) {
+        item.confirmed = true;
+      }
+      _finalising = false;
+      _status = checklist.missed.isEmpty
+          ? 'Everything covered.'
+          : 'Still missing: '
+              '${checklist.missed.map((i) => i.label).join(', ')}';
+    });
+    DiagLog.line('FNSTOP check ${sw.elapsedMilliseconds}ms '
+        'engine=${_engine.name} transcriptLen=${transcript.length}');
+    for (final item in checklist.items) {
+      DiagLog.line('FNSTOP ${item.label} '
+          'covered=${item.status == Coverage.covered} '
+          'quote="${item.evidence ?? ''}"');
+    }
   }
 
   void _rememberSentence(String sentence, double atSec) =>
@@ -193,14 +258,14 @@ class _EntryScreenState extends State<EntryScreen> {
 
   void _note(String text) {
     if (_snapshots.isNotEmpty && _snapshots.last.text == text) return;
-    _snapshots.add(_Snapshot(_clock.elapsedMilliseconds, text));
+    _snapshots.add(_Snapshot(_nowMs, text));
   }
 
   int? _firstSeen(String quote) {
-    final needle = CoverageJudge.flattenFor(quote);
+    final needle = Quotes.flatten(quote);
     if (needle.length < 4) return null;
     for (final snap in _snapshots) {
-      if (CoverageJudge.flattenFor(snap.text).contains(needle)) {
+      if (Quotes.flatten(snap.text).contains(needle)) {
         return snap.atMs;
       }
     }
@@ -210,41 +275,40 @@ class _EntryScreenState extends State<EntryScreen> {
   Future<void> _tick({bool force = false}) async {
     if (_judging) return;
     final checklist = _checklist;
-    if (checklist == null || !_judge.isWatching) return;
-    final labels = [
+    if (checklist == null || !_watching) return;
+    final items = [
       for (final item in checklist.items)
-        if (!item.isBlank) item.label,
+        if (!item.isBlank) item,
     ];
-    if (labels.isEmpty) return;
+    if (items.isEmpty) return;
 
     final full = _asr.transcript.value.trim();
     _note(full);
-    var fresh = _delta(full);
-    var fedUpTo = full;
-    if (_judge.wholeWords && !force) {
-      final cut = fresh.lastIndexOf(RegExp(r'\s'));
-      if (cut < 0) return;
-      final tail = fresh.length - cut - 1;
-      fresh = fresh.substring(0, cut);
-      fedUpTo = full.substring(0, full.length - tail);
+    if (full.isEmpty) return;
+    if (!force) {
+      if (full == _checked) return;
+      if (_delta(full).trim().length < _minJudgeChars) return;
     }
-    if (fresh.trim().length < _minJudgeChars && !force) return;
-    if (fresh.trim().isEmpty) return;
 
     _judging = true;
-    _fed = fedUpTo;
+    _checked = full;
     try {
-      final verdict = await _judge.feed(fresh, labels, soFar: full);
+      final result = await _engine.check(full, items);
       _judged++;
       if (!mounted) return;
-      final landedAt = _clock.elapsedMilliseconds;
+      final landedAt = _nowMs;
       setState(() {
-        _lastJudgeMs = verdict.millis;
-        for (final hit in verdict.hits) {
+        if (result.millis > 0) _lastJudgeMs = result.millis;
+        for (final hit in result.hits) {
           final item = checklist.byLabel(hit.label);
           if (item == null) continue;
           if (item.status == Coverage.covered) {
-            _requote(item, hit.quote);
+            if (item.evidence != hit.quote) {
+              DiagLog.line('FNREQUOTE live ${item.label} '
+                  'was="${item.evidence}" now="${hit.quote}" '
+                  'tickAt=${landedAt}ms');
+              item.evidence = hit.quote;
+            }
             continue;
           }
           item.status = Coverage.covered;
@@ -263,150 +327,59 @@ class _EntryScreenState extends State<EntryScreen> {
                 'quote="${hit.quote}"');
           }
         }
+        _snapQuotes(checklist, full);
       });
     } catch (e) {
-      DiagLog.line('FNWATCH failed: $e');
+      DiagLog.line('FNCHECK failed: $e');
     } finally {
       _judging = false;
     }
   }
 
-  void _requote(ChecklistItem item, String quote) {
-    final held = item.evidence ?? '';
-    if (!CoverageJudge.isBetterProof(quote, held, item)) {
-      if (quote != held) {
-        DiagLog.line('FNREQUOTE kept ${item.label} '
-            'held="$held" offered="$quote"');
+  void _snapQuotes(CoverageChecklist checklist, String transcript) {
+    for (final item in checklist.items) {
+      final was = item.evidence;
+      if (was == null) continue;
+      final exact = Quotes.verbatimFrom(was, transcript);
+      if (exact != null && exact != was) {
+        DiagLog.line('FNSNAP ${item.label} "$was" -> "$exact"');
+        item.evidence = exact;
       }
-      return;
     }
-    DiagLog.line('FNREQUOTE live ${item.label} was="$held" now="$quote"');
-    item.evidence = quote;
   }
 
   String _delta(String full) {
-    if (_fed.isEmpty) return full;
-    if (full.startsWith(_fed)) return full.substring(_fed.length);
-    final overlap = _fed.length > 40 ? _fed.substring(_fed.length - 40) : _fed;
+    if (_checked.isEmpty) return full;
+    if (full.startsWith(_checked)) return full.substring(_checked.length);
+    final overlap =
+        _checked.length > 40 ? _checked.substring(_checked.length - 40) : _checked;
     final at = full.lastIndexOf(overlap);
     if (at >= 0) return full.substring(at + overlap.length);
     return full.length > 120 ? full.substring(full.length - 120) : full;
   }
 
-  Future<void> _runFinalPass(String transcript) async {
-    final checklist = _checklist;
-    DiagLog.line('FNFINAL start transcriptLen=${transcript.trim().length} '
-        'items=${checklist?.length}');
-    if (checklist == null) return;
-    for (final item in checklist.items) {
-      if (item.status == Coverage.covered) {
-        DiagLog.line('FNFINAL live ${item.label} "${item.evidence}"');
-      }
-    }
-    setState(() {
-      _finalising = true;
-      _status = 'Reading the whole thing back…';
-    });
-    try {
-      final verdict = await _judge.finalPass(transcript, checklist.items);
-      if (!mounted) return;
-      setState(() {
-        _finalMs = verdict.millis;
-        for (final hit in verdict.hits) {
-          final item = checklist.byLabel(hit.label);
-          if (item == null) continue;
-          if (item.status != Coverage.covered) {
-            DiagLog.line('FNFINAL added ${hit.label} "${hit.quote}"');
-          } else if (item.evidence != hit.quote) {
-            DiagLog.line('FNFINAL requoted ${hit.label} '
-                'was="${item.evidence}" now="${hit.quote}"');
-          }
-          item.status = Coverage.covered;
-          item.evidence = hit.quote;
-          item.confirmed = true;
-        }
-        for (final item in checklist.items) {
-          if (item.status == Coverage.covered && !item.confirmed) {
-            DiagLog.line('FNFINAL kept unconfirmed ${item.label} '
-                '"${item.evidence}"');
-            item.confirmed = true;
-          }
-          final was = item.evidence;
-          if (was == null) continue;
-          final exact = CoverageJudge.verbatimFrom(was, transcript);
-          if (exact != null && exact != was) {
-            DiagLog.line('FNSNAP ${item.label} "$was" -> "$exact"');
-            item.evidence = exact;
-          }
-        }
-      });
-    } catch (e) {
-      DiagLog.line('FNFINAL failed: $e');
-      if (mounted) {
-        setState(() {
-          for (final item in checklist.items) {
-            item.confirmed = true;
-          }
-        });
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _finalising = false;
-          _status = checklist.missed.isEmpty
-              ? 'Everything covered.'
-              : 'Still missing: '
-                  '${checklist.missed.map((i) => i.label).join(', ')}';
-        });
-      }
-    }
-  }
-
-  Future<void> _editPrompt() async {
-    if (!_judge.isReady) await _judge.reloadTemplate();
-    if (!mounted) return;
-    final saved = await Navigator.of(context).push<bool>(
-      patchRoute<bool>(
-        Tokens.of(context),
-        (_) => PromptScreen(
-          initialContext: _judge.context,
-          initialBriefing: _judge.briefing,
-          initialFinal: _judge.finalTemplate,
-          items: _checklist?.items ?? const [],
-          transcriptSample: _asr.transcript.value.trim(),
-          scope: _judge.scope,
-        ),
-      ),
-    );
-    if (saved == true) {
-      await _judge.reloadTemplate();
-      if (mounted) setState(() => _status = "Gemma's instructions updated.");
-    }
-  }
-
   Future<void> _replay() async {
     final checklist = _checklist;
     if (checklist == null || _replaying) return;
-    await _judge.reloadTemplate();
     final pcm = await EntryArchive.loadAudioPcm();
     if (pcm.isEmpty) {
       setState(() => _status = 'No saved recording to replay yet.');
       return;
     }
     final seconds = pcm.length / 2 / ModelConfig.sampleRate;
-    _spoken.clear();
-    _snapshots.clear();
-    _fed = '';
-    checklist.clear();
+    _resetEntry(checklist);
     setState(() {
       _replaying = true;
       _judged = 0;
       _lastJudgeMs = null;
       _lastLagMs = null;
+      _finalMs = null;
       _status = 'Replaying ${seconds.toStringAsFixed(1)}s of saved audio…';
     });
-    DiagLog.line('=== REPLAY START audio=${seconds.toStringAsFixed(1)}s ===');
-    await _judge.beginWatching(checklist.items);
+    final wholeWords = await EntryArchive.wholeWordsSetting();
+    DiagLog.line('=== REPLAY START audio=${seconds.toStringAsFixed(1)}s '
+        'engine=${_engine.name} wholeWords=$wholeWords ===');
+    await _beginWatching(checklist);
     _clock
       ..reset()
       ..start();
@@ -416,15 +389,9 @@ class _EntryScreenState extends State<EntryScreen> {
     _judgeTimer?.cancel();
     _judgeTimer = null;
     await _asr.stop();
-    await _tick(force: true);
-    await _judge.endWatching();
-    while (_judging) {
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    }
-    _clock.stop();
+    await _finishEntry();
     if (!mounted) return;
     setState(() => _replaying = false);
-    await _runFinalPass(_asr.transcript.value);
     DiagLog.line('=== REPLAY END judged=$_judged '
         'covered=${checklist.coveredCount} ===');
   }
@@ -451,13 +418,7 @@ class _EntryScreenState extends State<EntryScreen> {
             Center(
               child: Text(_timing(), style: t.meta, textAlign: TextAlign.right),
             ),
-          SizedBox(width: t.s8),
-          IconPill(
-            icon: Icons.tune,
-            semanticLabel: "Gemma's instructions",
-            onPressed: _replaying ? null : _editPrompt,
-          ),
-          SizedBox(width: t.s8),
+          SizedBox(width: t.s16),
         ],
         bottom: PreferredSize(
           preferredSize: Size.fromHeight(t.hairline),
@@ -504,7 +465,7 @@ class _EntryScreenState extends State<EntryScreen> {
   String _timing() => [
         '${_lastJudgeMs}ms',
         if (_lastLagMs != null) 'lag ${_lastLagMs}ms',
-        if (_finalMs != null) 'final ${_finalMs}ms',
+        if (_finalMs != null) 'stop ${_finalMs}ms',
       ].join('\n');
 
   Widget _itemCard(ChecklistItem item) {
