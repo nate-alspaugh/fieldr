@@ -23,9 +23,6 @@ First launch pulls ~210 MB of models over wifi. After that, fully offline.
 
 ## Where things are
 
-See **[architecture.md](architecture.md)** — the two core nouns (entry, coverage
-checklist), the pipeline, what is built, what is not, and the phase plan.
-
 ```
 lib/
 ├── coverage_checklist.dart   entry + checklist data, JSON both ways
@@ -44,7 +41,7 @@ lib/
 
 The capture loop works: streaming transcription, live coverage ticks, and an
 end-of-entry report of what got missed. Follow-up extraction, persistence, and search
-are not built yet — see architecture.md for the gaps and the order they land in.
+are not built yet.
 
 ## Licence
 
