@@ -22,10 +22,10 @@ The recap so far:
 
 Topics to look for in the recap:
 {{items}}
-{{open}}
+
 A topic counts as covered only when words already in the recap prove it on their own. Do not guess what the speaker is about to say.
 
-For each covered topic, copy the speaker's exact words that prove it: the whole phrase that proves it, from where it starts to where it ends, and nothing after. Never use the same words for two topics. Write no line at all for a topic that is not covered.
+For each covered topic, copy the shortest phrase from the recap that fully proves it, word for word. Leave out the words around it that do not help prove it. Never use the same words for two topics. Write no line at all for a topic that is not covered.
 
 Answer only with lines like this:
 topic name | exact words from the recap
@@ -47,20 +47,9 @@ If none of these topics is covered, answer NONE.''';
             item,
       ];
 
-  String promptFor(String transcript, List<ChecklistItem> asking) {
-    final open = [
-      for (final item in asking)
-        if (item.status == Coverage.covered)
-          '${item.label} was found already, and its proof so far is '
-              '"${item.evidence}". The recap has grown since, so that phrase '
-              'may be longer now. Give the whole phrase that proves '
-              '${item.label}, and stop where that proof ends.',
-    ];
-    return template
-        .replaceAll('{{transcript}}', transcript)
-        .replaceAll('{{items}}', Quotes.itemsBlockFor(asking))
-        .replaceAll('{{open}}', open.isEmpty ? '' : '\n${open.join('\n')}\n');
-  }
+  String promptFor(String transcript, List<ChecklistItem> asking) => template
+      .replaceAll('{{transcript}}', transcript)
+      .replaceAll('{{items}}', Quotes.itemsBlockFor(asking));
 
   @override
   Future<CheckResult> check(String transcript, List<ChecklistItem> items) async {
