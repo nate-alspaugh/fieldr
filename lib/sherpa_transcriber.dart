@@ -9,6 +9,7 @@ import 'diag_log.dart';
 import 'model_config.dart';
 import 'model_store.dart';
 import 'pcm16_decoder.dart';
+import 'spoken_timeline.dart';
 import 'transcriber.dart';
 
 class SherpaTranscriber implements Transcriber {
@@ -26,6 +27,8 @@ class SherpaTranscriber implements Transcriber {
 
   final Pcm16Decoder _pcm = Pcm16Decoder();
   final BytesBuilder _take = BytesBuilder(copy: false);
+  final SpokenTimeline _timeline = SpokenTimeline();
+  int _segmentStartMs = 0;
 
   bool _available = false;
   String _committed = '';
@@ -48,6 +51,9 @@ class SherpaTranscriber implements Transcriber {
 
   @override
   double get audioSeconds => _take.length / 2 / ModelConfig.sampleRate;
+
+  @override
+  int? spokenAtMs(String quote) => _timeline.lastWordSpokenAtMs(quote);
 
   @override
   Future<bool> init({
@@ -117,6 +123,8 @@ class SherpaTranscriber implements Transcriber {
     _partial = '';
     _pcm.reset();
     _take.clear();
+    _timeline.reset();
+    _segmentStartMs = 0;
     transcript.value = '';
     _stream?.free();
     _stream = recognizer.createStream();
@@ -158,7 +166,7 @@ class SherpaTranscriber implements Transcriber {
       while (recognizer.isReady(stream)) {
         recognizer.decode(stream);
       }
-      _partial = recognizer.getResult(stream).text;
+      _show(recognizer.getResult(stream));
       _commitPartial();
     }
     listening.value = false;
@@ -181,20 +189,30 @@ class SherpaTranscriber implements Transcriber {
     while (recognizer.isReady(stream)) {
       recognizer.decode(stream);
     }
-    _partial = recognizer.getResult(stream).text;
+    _show(recognizer.getResult(stream));
     if (recognizer.isEndpoint(stream)) {
       _commitPartial();
       recognizer.reset(stream);
+      _segmentStartMs = (audioSeconds * 1000).round();
     }
     _emit();
   }
 
+  void _show(sherpa.OnlineRecognizerResult result) {
+    _partial = result.text;
+    _timeline.showPartial(
+      result.tokens,
+      result.timestamps,
+      segmentStartMs: _segmentStartMs,
+    );
+  }
 
   void _commitPartial() {
     final p = _partial.trim();
     if (p.isEmpty) return;
     _committed = _committed.isEmpty ? p : '$_committed $p';
     _partial = '';
+    _timeline.commitPartial();
     final at = audioSeconds;
     DiagLog.line('FNASR sentence at=${at.toStringAsFixed(2)}s "$p"');
     onSentence?.call(p, at);

@@ -322,6 +322,42 @@ class CoverageJudge {
     return exact.isEmpty ? null : exact;
   }
 
+  static bool isBetterProof(
+    String candidate,
+    String held,
+    ChecklistItem topic,
+  ) {
+    final next = _flatten(candidate);
+    final kept = _flatten(held);
+    if (next.isEmpty || next == kept) return false;
+    if (next.contains(kept)) return true;
+    final vocabulary = _contentWords(
+        '${topic.label} ${topic.criteria} ${topic.examples}');
+    final gained = _topicWordsIn(candidate, vocabulary);
+    return gained >= 2 && gained > _topicWordsIn(held, vocabulary);
+  }
+
+  static const Set<String> _fillerWords = {
+    'about', 'all', 'also', 'and', 'any', 'are', 'but', 'came', 'can',
+    'come', 'could', 'even', 'for', 'from', 'get', 'got', 'had', 'has',
+    'have', 'her', 'here', 'him', 'his', 'how', 'its', 'just', 'not', 'one',
+    'our', 'out', 'over', 'really', 'she', 'some', 'than', 'that', 'the',
+    'their', 'them', 'then', 'there', 'these', 'they', 'this', 'those',
+    'very', 'was', 'way', 'were', 'what', 'when', 'who', 'will', 'with',
+    'would', 'you', 'your',
+  };
+
+  static Set<String> _contentWords(String s) => {
+        for (final word in s.toLowerCase().split(RegExp(r'[^a-z0-9]+')))
+          if (word.length >= 3 && !_fillerWords.contains(word)) word,
+      };
+
+  static int _topicWordsIn(String quote, Set<String> vocabulary) =>
+      _contentWords(quote)
+          .where((word) => vocabulary
+              .any((v) => v.startsWith(word) || word.startsWith(v)))
+          .length;
+
   static List<CoverageHit> dropCollidingQuotes(List<CoverageHit> hits) {
     final flat = [for (final h in hits) _flatten(h.quote)];
     final shared = <int>{};

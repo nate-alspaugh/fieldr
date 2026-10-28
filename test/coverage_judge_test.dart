@@ -11,7 +11,9 @@ void main() {
 
   _topicBlockTests();
 
-  test('pending drops ticked items so the judge stops being asked', () async {
+  _betterProofTests();
+
+  test('pending drops ticked items', () async {
     final list = (await const BuiltInChecklistSource().load()).first;
     expect(list.pending, hasLength(3));
 
@@ -148,6 +150,117 @@ void main() {
     expect(CoverageJudge.quoteIsRealIn('next wednesday', said), isTrue);
     expect(CoverageJudge.quoteIsRealIn('the order', said), isFalse);
     expect(CoverageJudge.quoteIsRealIn('order', said), isFalse);
+  });
+}
+
+void _betterProofTests() {
+  const known = ['Contact', 'Financing', 'Next visit'];
+
+  Future<CoverageChecklist> topics() async =>
+      (await const BuiltInChecklistSource().load()).first;
+
+  test('a checked topic named again still parses, so it can be requoted', () {
+    final hits = CoverageJudge.parseLines(
+        'contact | met with rick over at springsteen', known);
+
+    expect(hits.single.label, 'Contact');
+    expect(hits.single.quote, 'met with rick over at springsteen');
+  });
+
+  test('the same proof said more fully replaces the shorter quote', () async {
+    final list = await topics();
+
+    expect(
+        CoverageJudge.isBetterProof('met with rick over at springsteen',
+            'met with rick over', list.byLabel('Contact')!),
+        isTrue);
+    expect(
+        CoverageJudge.isBetterProof('something set up for next wednesday',
+            'something set up for next wedne', list.byLabel('Next visit')!),
+        isTrue);
+  });
+
+  test('a passage in the topic\'s own words replaces one that is not',
+      () async {
+    final financing = (await topics()).byLabel('Financing')!;
+
+    expect(
+        CoverageJudge.isBetterProof(
+            'up our payment plans', 'quarter this year', financing),
+        isTrue);
+  });
+
+  test('a different passage with no more topic words never wins', () async {
+    final list = await topics();
+    final contact = list.byLabel('Contact')!;
+    final financing = list.byLabel('Financing')!;
+    const rick = 'met with rick over at springsteen trucking';
+
+    expect(CoverageJudge.isBetterProof('we chatted a bit', rick, contact),
+        isFalse);
+    expect(
+        CoverageJudge.isBetterProof(
+            'we chatted a bit more and we have', rick, contact),
+        isFalse);
+    expect(
+        CoverageJudge.isBetterProof(
+            'opportunity for me to bring', 'met with rick over', contact),
+        isFalse);
+    expect(CoverageJudge.isBetterProof('this new order', rick, contact),
+        isFalse);
+    expect(
+        CoverageJudge.isBetterProof(
+            'they really liked that', 'up our payment plans', financing),
+        isFalse);
+    expect(
+        CoverageJudge.isBetterProof(
+            'that they set up with the pay', 'up our payment plans', financing),
+        isFalse);
+  });
+
+  test('a piece of the held quote, or the same words, is not better',
+      () async {
+    final contact = (await topics()).byLabel('Contact')!;
+    const held = 'met with rick over at springsteen trucking';
+
+    expect(CoverageJudge.isBetterProof('rick over at springsteen', held, contact),
+        isFalse);
+    expect(
+        CoverageJudge.isBetterProof(
+            'Met with Rick over at Springsteen, trucking!', held, contact),
+        isFalse);
+    expect(CoverageJudge.isBetterProof('', held, contact), isFalse);
+  });
+
+  test('the Oct 28 replay keeps the best Contact and Financing quotes',
+      () async {
+    final list = await topics();
+    const replies = [
+      'contact | met with rick over',
+      'contact | met with rick over at springsteen',
+      'contact | met with rick over at springsteen trucking',
+      'none',
+      'financing | quarter this year<tool_call|>',
+      'financing | up our payment plans<tool_call|>',
+      'financing | they really liked that',
+      'contact | we chatted a bit',
+      'contact | we chatted a bit more and we have<tool_call|>',
+      'contact | this new order',
+    ];
+    final held = <String, String>{};
+    for (final raw in replies) {
+      for (final hit in CoverageJudge.parseLines(raw, known)) {
+        final current = held[hit.label];
+        if (current == null ||
+            CoverageJudge.isBetterProof(
+                hit.quote, current, list.byLabel(hit.label)!)) {
+          held[hit.label] = hit.quote;
+        }
+      }
+    }
+
+    expect(held['Contact'], 'met with rick over at springsteen trucking');
+    expect(held['Financing'], 'up our payment plans');
   });
 }
 

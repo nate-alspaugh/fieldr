@@ -211,8 +211,11 @@ class _EntryScreenState extends State<EntryScreen> {
     if (_judging) return;
     final checklist = _checklist;
     if (checklist == null || !_judge.isWatching) return;
-    final pending = checklist.pending;
-    if (pending.isEmpty) return;
+    final labels = [
+      for (final item in checklist.items)
+        if (!item.isBlank) item.label,
+    ];
+    if (labels.isEmpty) return;
 
     final full = _asr.transcript.value.trim();
     _note(full);
@@ -231,11 +234,7 @@ class _EntryScreenState extends State<EntryScreen> {
     _judging = true;
     _fed = fedUpTo;
     try {
-      final verdict = await _judge.feed(
-        fresh,
-        [for (final p in pending) p.label],
-        soFar: full,
-      );
+      final verdict = await _judge.feed(fresh, labels, soFar: full);
       _judged++;
       if (!mounted) return;
       final landedAt = _clock.elapsedMilliseconds;
@@ -243,7 +242,11 @@ class _EntryScreenState extends State<EntryScreen> {
         _lastJudgeMs = verdict.millis;
         for (final hit in verdict.hits) {
           final item = checklist.byLabel(hit.label);
-          if (item == null || item.status == Coverage.covered) continue;
+          if (item == null) continue;
+          if (item.status == Coverage.covered) {
+            _requote(item, hit.quote);
+            continue;
+          }
           item.status = Coverage.covered;
           item.confirmed = false;
           item.evidence = hit.quote;
@@ -253,6 +256,12 @@ class _EntryScreenState extends State<EntryScreen> {
             DiagLog.line('FNLAG ${hit.label} ${landedAt - said}ms '
                 'saidAt=${said}ms tickAt=${landedAt}ms quote="${hit.quote}"');
           }
+          final spoken = _asr.spokenAtMs(hit.quote);
+          if (spoken != null) {
+            DiagLog.line('FNSPEECHLAG ${hit.label} ${landedAt - spoken}ms '
+                'spokenAt=${spoken}ms tickAt=${landedAt}ms '
+                'quote="${hit.quote}"');
+          }
         }
       });
     } catch (e) {
@@ -260,6 +269,19 @@ class _EntryScreenState extends State<EntryScreen> {
     } finally {
       _judging = false;
     }
+  }
+
+  void _requote(ChecklistItem item, String quote) {
+    final held = item.evidence ?? '';
+    if (!CoverageJudge.isBetterProof(quote, held, item)) {
+      if (quote != held) {
+        DiagLog.line('FNREQUOTE kept ${item.label} '
+            'held="$held" offered="$quote"');
+      }
+      return;
+    }
+    DiagLog.line('FNREQUOTE live ${item.label} was="$held" now="$quote"');
+    item.evidence = quote;
   }
 
   String _delta(String full) {
@@ -276,6 +298,11 @@ class _EntryScreenState extends State<EntryScreen> {
     DiagLog.line('FNFINAL start transcriptLen=${transcript.trim().length} '
         'items=${checklist?.length}');
     if (checklist == null) return;
+    for (final item in checklist.items) {
+      if (item.status == Coverage.covered) {
+        DiagLog.line('FNFINAL live ${item.label} "${item.evidence}"');
+      }
+    }
     setState(() {
       _finalising = true;
       _status = 'Reading the whole thing back…';

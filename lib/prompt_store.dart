@@ -59,7 +59,9 @@ These are the topics to listen for:
 
 {{rule}} Mentioning something in passing is not the same as covering the
 topic. If the new words prove nothing, answer NONE. Most chunks are NONE.
-Never repeat a topic you have already named.
+Never repeat a topic you have already named, unless everything said so far
+now gives clearly better proof of it. Then name it again with its single
+best proof - the words that most clearly show it.
 
 Answer with nothing but lines in this exact shape:
 

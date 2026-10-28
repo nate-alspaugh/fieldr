@@ -17,6 +17,8 @@ abstract class Transcriber {
 
   double get audioSeconds;
 
+  int? spokenAtMs(String quote);
+
   Future<bool> init({void Function(String what, int percent)? onDownload});
 
   Future<void> start();
