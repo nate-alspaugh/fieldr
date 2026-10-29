@@ -1,0 +1,403 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+
+import 'coverage_checklist.dart';
+import 'coverage_engine.dart';
+import 'diag_log.dart';
+import 'entry_archive.dart';
+import 'model_config.dart';
+import 'note_book.dart';
+import 'note_models.dart';
+import 'note_writers.dart';
+import 'transcriber.dart';
+import 'wav.dart';
+
+enum RecordingPhase { idle, listening, paused, finishing, done, discarded }
+
+class LiveTopic {
+  LiveTopic(this.topic) : item = topic.toChecklistItem();
+
+  final Topic topic;
+  final ChecklistItem item;
+  int? atMs;
+  DateTime? checkedAt;
+
+  bool get covered => item.status == Coverage.covered;
+  String? get quote => item.evidence;
+}
+
+class FollowUpTarget {
+  const FollowUpTarget({required this.noteId, required this.positions});
+
+  final String noteId;
+  final Map<String, int> positions;
+}
+
+class RecordingSession extends ChangeNotifier {
+  RecordingSession({
+    required this.speech,
+    required this.engine,
+    required this.book,
+    required this.list,
+    this.writer = const NoNoteWriter(),
+    this.readPulled = noPulledItems,
+    this.lockedClient,
+    this.followUp,
+    DateTime Function()? now,
+  })  : _now = now ?? DateTime.now,
+        topics = [for (final t in list?.topics ?? const <Topic>[]) LiveTopic(t)];
+
+  final Transcriber speech;
+  final CoverageEngine engine;
+  final NoteBook book;
+  final TalkingPointList? list;
+  final NoteWriter writer;
+  final PulledReader readPulled;
+  final String? lockedClient;
+  final FollowUpTarget? followUp;
+  final DateTime Function() _now;
+
+  final List<LiveTopic> topics;
+  final List<PulledItem> _pulled = [];
+  final List<Spoken> _sentences = [];
+  final Stopwatch _elapsed = Stopwatch();
+
+  static const Duration checkEvery = Duration(milliseconds: 250);
+  static const Duration justNowFor = Duration(seconds: 6);
+  static const int minNewChars = 12;
+
+  RecordingPhase _phase = RecordingPhase.idle;
+  Timer? _checkTimer;
+  Timer? _clockTimer;
+  bool _judging = false;
+  bool _watching = false;
+  String _checked = '';
+  int _checks = 0;
+  String? _matched;
+
+  RecordingPhase get phase => _phase;
+  bool get hasList => list != null;
+  Duration get elapsed => _elapsed.elapsed;
+  String? get matchedTopic => _matched;
+
+  String get transcript => speech.transcript.value.trim();
+
+  int get wordCount =>
+      transcript.isEmpty ? 0 : transcript.split(RegExp(r'\s+')).length;
+
+  String get currentLine {
+    final partial = speech.partialText;
+    if (partial.isNotEmpty) return partial;
+    return _sentences.isEmpty ? '' : _sentences.last.text;
+  }
+
+  String get previousLine {
+    if (speech.partialText.isNotEmpty) {
+      return _sentences.isEmpty ? '' : _sentences.last.text;
+    }
+    return _sentences.length < 2 ? '' : _sentences[_sentences.length - 2].text;
+  }
+
+  List<PulledItem> get pulled => [
+        for (final item in _pulled)
+          if (!item.undone) item,
+      ];
+
+  int get taskCount => pulled.where((p) => p.kind.isTask).length;
+
+  List<LiveTopic> get visibleTopics => [
+        for (final t in topics)
+          if (_inScope(t.topic.scope)) t,
+      ];
+
+  int get coveredCount => visibleTopics.where((t) => t.covered).length;
+
+  LiveTopic? get justNow {
+    LiveTopic? newest;
+    for (final t in visibleTopics) {
+      final at = t.checkedAt;
+      if (at == null || _now().difference(at) > justNowFor) continue;
+      if (newest == null || at.isAfter(newest.checkedAt!)) newest = t;
+    }
+    return newest;
+  }
+
+  String? get companyName => pulled
+      .where((p) => p.kind == PulledKind.company)
+      .map((p) => p.title)
+      .firstOrNull ?? lockedClient;
+
+  String? get contactName => pulled
+      .where((p) => p.kind == PulledKind.contact)
+      .map((p) => p.title)
+      .firstOrNull;
+
+  bool _inScope(TopicScope? scope) {
+    if (scope == null) return true;
+    final want = scope.name.trim().toLowerCase();
+    final names = switch (scope.kind) {
+      ScopeKind.person => [
+          for (final p in pulled)
+            if (p.kind == PulledKind.contact) p.title,
+        ],
+      ScopeKind.client => [
+          ?lockedClient,
+          for (final p in pulled)
+            if (p.kind == PulledKind.company) p.title,
+        ],
+    };
+    return names.any((n) => n.trim().toLowerCase() == want);
+  }
+
+  Future<void> start() async {
+    if (_phase != RecordingPhase.idle) return;
+    speech.transcript.addListener(_onTranscript);
+    speech.onSentence = _onSentence;
+    _phase = RecordingPhase.listening;
+    notifyListeners();
+    DiagLog.line('=== NOTE START list=${list?.name ?? 'none'} '
+        'topics=${topics.length} ===');
+    await engine.begin([for (final t in visibleTopics) t.item]);
+    _watching = true;
+    _elapsed
+      ..reset()
+      ..start();
+    await speech.start();
+    _checkTimer = Timer.periodic(checkEvery, (_) => _tick());
+    _clockTimer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => notifyListeners(),
+    );
+  }
+
+  Future<void> pause() async {
+    if (_phase != RecordingPhase.listening) return;
+    _elapsed.stop();
+    await speech.pause();
+    _phase = RecordingPhase.paused;
+    notifyListeners();
+    DiagLog.line('FNNOTE paused at ${_elapsed.elapsedMilliseconds}ms');
+  }
+
+  Future<void> resume() async {
+    if (_phase != RecordingPhase.paused) return;
+    await speech.resume();
+    _elapsed.start();
+    _phase = RecordingPhase.listening;
+    notifyListeners();
+    DiagLog.line('FNNOTE resumed');
+  }
+
+  void pickName(PulledItem item, String choice) {
+    final at = _pulled.indexWhere((p) => p.id == item.id);
+    if (at < 0) return;
+    _pulled[at] = item.copyWith(title: choice, checkThis: false);
+    notifyListeners();
+  }
+
+  void addPulled(List<PulledItem> items) {
+    for (final item in items) {
+      final at = _pulled.indexWhere((p) => p.id == item.id);
+      if (at < 0) {
+        _pulled.add(item);
+      } else {
+        _pulled[at] = item;
+      }
+    }
+    if (items.isNotEmpty) notifyListeners();
+  }
+
+  Future<String?> finish() async {
+    if (_phase != RecordingPhase.listening && _phase != RecordingPhase.paused) {
+      return null;
+    }
+    _phase = RecordingPhase.finishing;
+    notifyListeners();
+    _stopTimers();
+    _elapsed.stop();
+    await speech.stop();
+    while (_judging) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    final sw = Stopwatch()..start();
+    await _tick(force: true);
+    await engine.end();
+    _watching = false;
+    _detach();
+    DiagLog.line('FNSTOP check ${sw.elapsedMilliseconds}ms '
+        'engine=${engine.name} transcriptLen=${transcript.length}');
+
+    final pcm = speech.takePcm;
+    if (pcm.isEmpty) {
+      _phase = RecordingPhase.discarded;
+      notifyListeners();
+      DiagLog.line('=== NOTE END nothing recorded ===');
+      return null;
+    }
+    final target = followUp;
+    if (target != null) return _saveFollowUp(target, pcm);
+    final noteId = await book.archive.saveRecording(
+      pcm: pcm,
+      sentences: List.of(_sentences),
+      words: speech.words,
+    );
+    final asked = visibleTopics;
+    await book.saveRecorded(
+      noteId: noteId,
+      list: list,
+      durationMs: (pcm.length / 2 / ModelConfig.sampleRate * 1000).round(),
+      transcript: transcript,
+      topics: [
+        for (final t in asked)
+          TopicResult(
+            topicId: t.topic.id,
+            name: t.topic.name,
+            covered: t.covered,
+            quote: t.quote,
+            atMs: t.atMs,
+          ),
+      ],
+      pulled: List.of(_pulled),
+    );
+    DiagLog.line('FNARCH saved note=$noteId '
+        'audio=${pcm.length + wavHeaderBytes}B checks=$_checks '
+        'covered=${asked.where((t) => t.covered).length}/${asked.length} '
+        'pulled=${pulled.length}');
+    for (final t in asked) {
+      DiagLog.line('FNSTOP ${t.topic.name} covered=${t.covered} '
+          'quote="${t.quote ?? ''}"');
+    }
+    _phase = RecordingPhase.done;
+    notifyListeners();
+    unawaited(_write(noteId));
+    return noteId;
+  }
+
+  Future<String> _saveFollowUp(FollowUpTarget target, Uint8List pcm) async {
+    final audio = await book.archive.saveFollowUp(
+      noteId: target.noteId,
+      pcm: pcm,
+      sentences: List.of(_sentences),
+      words: speech.words,
+    );
+    for (final t in visibleTopics) {
+      final position = target.positions[t.topic.id];
+      if (position == null || !t.covered) continue;
+      await book.updateTopicHit(
+        target.noteId,
+        position,
+        covered: true,
+        quote: t.quote,
+      );
+    }
+    await book.appendTranscript(target.noteId, transcript);
+    await book.addPulled(target.noteId, List.of(pulled));
+    DiagLog.line('FNFOLLOWUP saved note=${target.noteId} file=$audio '
+        'covered=${visibleTopics.where((t) => t.covered).length}/'
+        '${visibleTopics.length} pulled=${pulled.length}');
+    _phase = RecordingPhase.done;
+    notifyListeners();
+    return target.noteId;
+  }
+
+  Future<void> _write(String noteId) async {
+    try {
+      await writer.write(book, noteId);
+    } catch (e) {
+      DiagLog.line('FNWRITE failed note=$noteId: $e');
+      await book.writeSummary(noteId);
+    }
+  }
+
+  Future<void> discard() async {
+    if (_phase == RecordingPhase.done || _phase == RecordingPhase.discarded) {
+      return;
+    }
+    _stopTimers();
+    _elapsed.stop();
+    _watching = false;
+    await speech.stop();
+    await engine.end();
+    _detach();
+    _phase = RecordingPhase.discarded;
+    notifyListeners();
+    DiagLog.line('=== NOTE DISCARDED after ${_elapsed.elapsedMilliseconds}ms ===');
+  }
+
+  void _stopTimers() {
+    _checkTimer?.cancel();
+    _checkTimer = null;
+    _clockTimer?.cancel();
+    _clockTimer = null;
+  }
+
+  void _detach() {
+    speech.transcript.removeListener(_onTranscript);
+    speech.onSentence = null;
+  }
+
+  void _onTranscript() => notifyListeners();
+
+  void _onSentence(String sentence, double atSec) =>
+      _sentences.add(Spoken(atSec: atSec, text: sentence));
+
+  Future<void> _tick({bool force = false}) async {
+    if (_judging || !_watching) return;
+    final asked = [for (final t in visibleTopics) t.item];
+    if (asked.isEmpty) return;
+    final full = transcript;
+    if (full.isEmpty) return;
+    if (!force) {
+      if (full == _checked) return;
+      if (_delta(full).trim().length < minNewChars) return;
+    }
+    _judging = true;
+    _checked = full;
+    try {
+      final result = await engine.check(full, asked);
+      _checks++;
+      final checklist = CoverageChecklist(
+        id: list?.id ?? 'none',
+        name: list?.name ?? 'No list',
+        items: [for (final t in topics) t.item],
+      );
+      for (final applied in applyCheck(checklist, result.hits, full)) {
+        final live = topics.firstWhere((t) => t.item == applied.item);
+        final quote = live.quote ?? '';
+        live.atMs = speech.spokenAtMs(quote) ?? live.atMs;
+        if (applied.change == Change.checked) {
+          live.checkedAt = _now();
+          _matched = live.topic.name;
+          DiagLog.line('FNSPEECHLAG ${live.topic.name} '
+              'spokenAt=${live.atMs}ms quote="$quote"');
+        }
+      }
+      addPulled(readPulled(result));
+      notifyListeners();
+    } catch (e) {
+      DiagLog.line('FNCHECK failed: $e');
+    } finally {
+      _judging = false;
+    }
+  }
+
+  String _delta(String full) {
+    if (_checked.isEmpty) return full;
+    if (full.startsWith(_checked)) return full.substring(_checked.length);
+    final overlap = _checked.length > 40
+        ? _checked.substring(_checked.length - 40)
+        : _checked;
+    final at = full.lastIndexOf(overlap);
+    if (at >= 0) return full.substring(at + overlap.length);
+    return full.length > 120 ? full.substring(full.length - 120) : full;
+  }
+
+  @override
+  void dispose() {
+    _stopTimers();
+    _detach();
+    super.dispose();
+  }
+}

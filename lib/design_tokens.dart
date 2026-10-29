@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 
-const Color _slate50 = Color(0xFFF8FAFC);
-const Color _slate100 = Color(0xFFF1F5F9);
-const Color _slate300 = Color(0xFFCBD5E1);
-const Color _slate400 = Color(0xFF94A3B8);
-const Color _slate500 = Color(0xFF64748B);
-const Color _slate600 = Color(0xFF475569);
-const Color _slate800 = Color(0xFF1E293B);
-const Color _slate900 = Color(0xFF0F172A);
-const Color _slate950 = Color(0xFF020617);
+const Color _bg = Color(0xFFFFFFFF);
+const Color _surface = Color(0xFFF3F3F3);
+const Color _ink = Color(0xFF000000);
+const Color _muted = Color(0xFF5E5E5E);
+const Color _faint = Color(0xFFAFAFAF);
+const Color _line = Color(0xFFEEEEEE);
+const Color _accent = Color(0xFF05944F);
+const Color _accentSoft = Color(0xFFE7F6EE);
+const Color _live = Color(0xFFE11900);
+const Color _liveSoft = Color(0xFFFDECEA);
+const Color _caution = Color(0xFFB45309);
 
 const String _sans = 'Figtree';
 const String _mono = 'GoogleSansCode';
@@ -38,107 +40,102 @@ class Tokens extends ThemeExtension<Tokens> {
   static Tokens of(BuildContext context) =>
       Theme.of(context).extension<Tokens>() ?? const Tokens();
 
-  Color get ground => _slate100;
-  Color get well => _slate50;
-  Color get tray => _slate100;
-  Color get surface => const Color(0xFFFFFFFF);
-  Color get band => _slate50;
-  Color get chip => const Color(0xFFFFFFFF);
-  Color get wash => _slate900.withValues(alpha: 0.04);
-  Color get scrim => _slate950.withValues(alpha: 0.45);
-  Color get snackbarFill => _slate800;
-  Color get snackbarInk => _slate100;
+  Color get bg => _bg;
+  Color get surface => _surface;
+  Color get ink => _ink;
+  Color get muted => _muted;
+  Color get faint => _faint;
+  Color get line => _line;
+  Color get accent => _accent;
+  Color get accentSoft => _accentSoft;
+  Color get live => _live;
+  Color get liveSoft => _liveSoft;
+  Color get onInk => _bg;
+  Color get onInkMuted => _bg.withValues(alpha: 0.70);
+  Color get onInkFaint => _bg.withValues(alpha: 0.60);
+  Color get inkTile => const Color(0xFF1F1F1F);
 
-  Color get ink => _slate900;
-  Color get ink2 => _slate600;
-  Color get muted => _slate500;
-  Color get faint => _slate400;
+  Color get ground => _bg;
+  Color get well => _surface;
+  Color get tray => _surface;
+  Color get band => _surface;
+  Color get chip => _bg;
+  Color get wash => _ink.withValues(alpha: 0.04);
+  Color get scrim => _ink.withValues(alpha: 0.40);
+  Color get snackbarFill => _ink;
+  Color get snackbarInk => _bg;
 
-  Color get line => _slate900.withValues(alpha: 0.08);
-  Color get lineStrong => _slate900.withValues(alpha: 0.12);
-  Color get edgeInk => _slate900.withValues(alpha: 0.07);
+  Color get ink2 => _muted;
 
-  Color get accent => const Color(0xFF0D9488);
-  Color get accentText => const Color(0xFF0F766E);
-  Color get accentInk => const Color(0xFFFFFFFF);
-  Color get accentWash => accent.withValues(alpha: 0.10);
+  Color get lineStrong => const Color(0xFFDDDDDD);
+  Color get edgeInk => _ink.withValues(alpha: 0.07);
 
-  StatusFamily get affirmative => StatusFamily(
-        dark: const Color(0xFF0F766E),
-        light: const Color(0xFF5EEAD4),
-        wash: accent.withValues(alpha: 0.10),
+  Color get accentText => _accent;
+  Color get accentInk => _bg;
+  Color get accentWash => _accentSoft;
+
+  StatusFamily get affirmative => const StatusFamily(
+        dark: _accent,
+        light: Color(0xFF7FD4A8),
+        wash: _accentSoft,
       );
 
   StatusFamily get neutral => StatusFamily(
-        dark: _slate500,
-        light: _slate300,
-        wash: _slate900.withValues(alpha: 0.04),
+        dark: _muted,
+        light: _faint,
+        wash: _ink.withValues(alpha: 0.04),
       );
 
   StatusFamily get caution => StatusFamily(
-        dark: const Color(0xFFB45309),
+        dark: _caution,
         light: const Color(0xFFFCD34D),
         wash: const Color(0xFFD97706).withValues(alpha: 0.10),
       );
 
-  StatusFamily get destructive => StatusFamily(
-        dark: const Color(0xFFE11D48),
-        light: const Color(0xFFFDA4AF),
-        wash: const Color(0xFFE11D48).withValues(alpha: 0.10),
+  StatusFamily get destructive => const StatusFamily(
+        dark: _live,
+        light: Color(0xFFFDA4AF),
+        wash: _liveSoft,
       );
 
-  double get rimAlpha => 0.90;
-  double get rimAlphaOnAccent => 0.35;
-
-  BoxShadow get _edgeShadow => BoxShadow(
-        color: edgeInk,
-        offset: Offset.zero,
-        blurRadius: 0,
-        spreadRadius: 1,
-      );
-
-  BoxShadow get _contactShadow => BoxShadow(
-        color: _slate900.withValues(alpha: 0.08),
-        offset: const Offset(0, 1),
-        blurRadius: 2,
-      );
-
-  BoxShadow get _keyShadow => BoxShadow(
-        color: _slate900.withValues(alpha: 0.14),
-        offset: const Offset(0, 4),
-        blurRadius: 10,
-        spreadRadius: -4,
-      );
-
-  BoxShadow get _ambientShadow => BoxShadow(
-        color: _slate900.withValues(alpha: 0.20),
-        offset: const Offset(0, 16),
-        blurRadius: 32,
-        spreadRadius: -14,
-      );
+  double get rimAlpha => 0.0;
+  double get rimAlphaOnAccent => 0.0;
 
   List<BoxShadow> get e0 => const [];
 
   List<BoxShadow> get e1 => [
         BoxShadow(
-          color: edgeInk,
+          color: _ink.withValues(alpha: 0.06),
           offset: const Offset(0, 1),
-          blurRadius: 1,
+          blurRadius: 2,
         ),
       ];
 
-  List<BoxShadow> get e2 => [_edgeShadow, _contactShadow];
+  List<BoxShadow> get e2 => e1;
 
-  List<BoxShadow> get e3 => [_edgeShadow, _contactShadow, _keyShadow];
+  List<BoxShadow> get e3 => [
+        BoxShadow(
+          color: _ink.withValues(alpha: 0.08),
+          offset: const Offset(0, 4),
+          blurRadius: 16,
+          spreadRadius: -4,
+        ),
+      ];
 
-  List<BoxShadow> get e4 =>
-      [_edgeShadow, _contactShadow, _keyShadow, _ambientShadow];
+  List<BoxShadow> get e4 => [
+        BoxShadow(
+          color: _ink.withValues(alpha: 0.12),
+          offset: const Offset(0, 8),
+          blurRadius: 32,
+          spreadRadius: -8,
+        ),
+      ];
 
-  Color get wellLipInk => _slate900.withValues(alpha: 0.07);
-  Color get wellRingInk => _slate900.withValues(alpha: 0.05);
-  double get wellLipHeight => 4;
+  Color get wellLipInk => _ink.withValues(alpha: 0.04);
+  Color get wellRingInk => _ink.withValues(alpha: 0.03);
+  double get wellLipHeight => 0;
 
-  Color get dotFieldInk => _slate300;
+  Color get dotFieldInk => _line;
   double get dotFieldTile => 20;
   double get dotFieldDot => 2.0;
 
@@ -173,17 +170,17 @@ class Tokens extends ThemeExtension<Tokens> {
         fontSize: 32,
         fontWeight: FontWeight.w700,
         height: 1.10,
-        letterSpacing: -0.95,
-        color: _slate900,
+        letterSpacing: -0.8,
+        color: _ink,
       );
 
   TextStyle get title => const TextStyle(
         fontFamily: _sans,
-        fontSize: 24,
+        fontSize: 28,
         fontWeight: FontWeight.w700,
         height: 1.15,
-        letterSpacing: -0.60,
-        color: _slate900,
+        letterSpacing: -0.6,
+        color: _ink,
       );
 
   TextStyle get heading => const TextStyle(
@@ -192,64 +189,71 @@ class Tokens extends ThemeExtension<Tokens> {
         fontWeight: FontWeight.w700,
         height: 1.25,
         letterSpacing: -0.30,
-        color: _slate900,
+        color: _ink,
       );
 
-  TextStyle get identity => const TextStyle(
-        fontFamily: _mono,
+  TextStyle get sectionTitle => const TextStyle(
+        fontFamily: _sans,
         fontSize: 17,
         fontWeight: FontWeight.w700,
         height: 1.30,
-        letterSpacing: -0.10,
-        color: _slate900,
-        fontFeatures: _noLigatures,
+        color: _ink,
+      );
+
+  TextStyle get topBarTitle => const TextStyle(
+        fontFamily: _sans,
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+        height: 1.30,
+        color: _ink,
+      );
+
+  TextStyle get rowTitle => const TextStyle(
+        fontFamily: _sans,
+        fontSize: 16,
+        fontWeight: FontWeight.w500,
+        height: 1.30,
+        color: _ink,
+      );
+
+  TextStyle get listening => const TextStyle(
+        fontFamily: _sans,
+        fontSize: 19,
+        fontWeight: FontWeight.w400,
+        height: 1.35,
+        color: _ink,
+      );
+
+  TextStyle get identity => const TextStyle(
+        fontFamily: _sans,
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+        height: 1.30,
+        color: _ink,
       );
 
   TextStyle get body => const TextStyle(
         fontFamily: _sans,
-        fontSize: 16,
+        fontSize: 15,
         fontWeight: FontWeight.w400,
-        height: 1.50,
-        letterSpacing: 0,
-        color: _slate600,
+        height: 1.45,
+        color: _ink,
       );
 
   TextStyle get bodyStrong => const TextStyle(
         fontFamily: _sans,
-        fontSize: 16,
+        fontSize: 15,
         fontWeight: FontWeight.w600,
-        height: 1.50,
-        letterSpacing: 0,
-        color: _slate900,
+        height: 1.45,
+        color: _ink,
       );
 
   TextStyle get secondary => const TextStyle(
         fontFamily: _sans,
         fontSize: 14,
         fontWeight: FontWeight.w400,
-        height: 1.45,
-        letterSpacing: 0,
-        color: _slate600,
-      );
-
-  TextStyle get data => const TextStyle(
-        fontFamily: _mono,
-        fontSize: 14,
-        fontWeight: FontWeight.w500,
-        height: 1.50,
-        letterSpacing: 0,
-        color: _slate600,
-        fontFeatures: _noLigatures,
-      );
-
-  TextStyle get dataStrong => const TextStyle(
-        fontFamily: _mono,
-        fontSize: 14,
-        fontWeight: FontWeight.w700,
-        height: 1.50,
-        letterSpacing: 0,
-        color: _slate900,
-        fontFeatures: _noLigatures,
+        height: 1.40,
+        color: _muted,
       );
 
   TextStyle get caption => const TextStyle(
@@ -257,8 +261,51 @@ class Tokens extends ThemeExtension<Tokens> {
         fontSize: 13,
         fontWeight: FontWeight.w400,
         height: 1.40,
-        letterSpacing: 0,
-        color: _slate500,
+        color: _muted,
+      );
+
+  TextStyle get small => const TextStyle(
+        fontFamily: _sans,
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        height: 1.35,
+        color: _muted,
+      );
+
+  TextStyle get tag => const TextStyle(
+        fontFamily: _sans,
+        fontSize: 10,
+        fontWeight: FontWeight.w700,
+        height: 1.20,
+        letterSpacing: 0.8,
+        color: _muted,
+      );
+
+  TextStyle get data => const TextStyle(
+        fontFamily: _mono,
+        fontSize: 13,
+        fontWeight: FontWeight.w500,
+        height: 1.45,
+        color: _muted,
+        fontFeatures: _noLigatures,
+      );
+
+  TextStyle get dataStrong => const TextStyle(
+        fontFamily: _mono,
+        fontSize: 13,
+        fontWeight: FontWeight.w700,
+        height: 1.45,
+        color: _ink,
+        fontFeatures: _noLigatures,
+      );
+
+  TextStyle get timer => const TextStyle(
+        fontFamily: _mono,
+        fontSize: 20,
+        fontWeight: FontWeight.w700,
+        height: 1.20,
+        color: _ink,
+        fontFeatures: _noLigatures,
       );
 
   TextStyle get meta => const TextStyle(
@@ -266,18 +313,17 @@ class Tokens extends ThemeExtension<Tokens> {
         fontSize: 12,
         fontWeight: FontWeight.w500,
         height: 1.40,
-        letterSpacing: 0,
-        color: _slate500,
+        color: _muted,
         fontFeatures: _noLigatures,
       );
 
   TextStyle get microLabel => const TextStyle(
         fontFamily: _sans,
         fontSize: 11,
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w600,
         height: 1.20,
-        letterSpacing: 1.65,
-        color: _slate500,
+        letterSpacing: 1.2,
+        color: _muted,
       );
 
   TextStyle get microChip => const TextStyle(
@@ -286,7 +332,7 @@ class Tokens extends ThemeExtension<Tokens> {
         fontWeight: FontWeight.w700,
         height: 1.20,
         letterSpacing: 1.00,
-        color: _slate600,
+        color: _muted,
         fontFeatures: _noLigatures,
       );
 
@@ -300,7 +346,7 @@ class Tokens extends ThemeExtension<Tokens> {
   Duration get reveal => const Duration(milliseconds: 420);
   Duration get page => const Duration(milliseconds: 320);
 
-  double get pressScale => 0.985;
+  double get pressScale => 0.97;
 
   @override
   Tokens copyWith() => const Tokens();

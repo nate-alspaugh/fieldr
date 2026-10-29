@@ -7,6 +7,7 @@ import 'package:sqflite/sqflite.dart';
 
 import 'app_paths.dart';
 import 'model_config.dart';
+import 'note_book_schema.dart';
 import 'spoken_timeline.dart';
 import 'wav.dart';
 
@@ -113,16 +114,30 @@ class EntryArchive {
     final db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: _migrations.length,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-        onCreate: _create,
+        onCreate: (db, version) => _migrate(db, 0, version),
+        onUpgrade: _migrate,
       ),
     );
     return EntryArchive._(db, root);
   }
 
-  static Future<void> _create(Database db, int version) async {
-    final batch = db.batch()
+  static const List<void Function(Batch)> _migrations = [
+    _notesAndFiles,
+    NoteBookSchema.create,
+  ];
+
+  static Future<void> _migrate(Database db, int from, int to) async {
+    final batch = db.batch();
+    for (var v = from; v < to; v++) {
+      _migrations[v](batch);
+    }
+    await batch.commit(noResult: true);
+  }
+
+  static void _notesAndFiles(Batch batch) {
+    batch
       ..execute('CREATE TABLE notes ('
           'id TEXT PRIMARY KEY, '
           'title TEXT NOT NULL, '
@@ -138,8 +153,9 @@ class EntryArchive {
           'source TEXT PRIMARY KEY, '
           'note_id TEXT NOT NULL REFERENCES notes (id), '
           'imported_at INTEGER NOT NULL)');
-    await batch.commit(noResult: true);
   }
+
+  Database get database => _db;
 
   Future<void> close() => _db.close();
 
@@ -173,6 +189,64 @@ class EntryArchive {
       }
     });
     return noteId;
+  }
+
+  Future<String> saveFollowUp({
+    required String noteId,
+    required Uint8List pcm,
+    required List<Spoken> sentences,
+    required List<SpokenWord> words,
+  }) async {
+    final taken = await _db.query(
+      'note_files',
+      columns: ['name'],
+      where: 'note_id = ? AND name LIKE ?',
+      whereArgs: [noteId, 'followup-%.wav'],
+    );
+    final n = taken.length + 1;
+    final audio = 'followup-$n.wav';
+    final files = [
+      await _writeOnce(
+        noteId,
+        audio,
+        wavFromPcm16(pcm, sampleRate: ModelConfig.sampleRate),
+      ),
+      await _writeOnce(noteId, 'followup-$n-sentences.json', _json(sentences)),
+      await _writeOnce(noteId, 'followup-$n-words.json', _json(words)),
+    ];
+    await _db.transaction((txn) async {
+      for (final file in files) {
+        await txn.insert('note_files', _fileRow(noteId, file));
+      }
+    });
+    return audio;
+  }
+
+  Future<List<Spoken>> sentencesOf(String noteId, {String? file}) async {
+    final source = fileOf(noteId, file ?? sentencesFile);
+    if (!source.existsSync()) return const [];
+    final raw = jsonDecode(await source.readAsString()) as List;
+    return [
+      for (final row in raw.cast<Map<String, dynamic>>())
+        Spoken(
+          atSec: (row['at'] as num).toDouble(),
+          text: row['text'] as String,
+        ),
+    ];
+  }
+
+  Future<List<SpokenWord>> wordsOf(String noteId, {String? file}) async {
+    final source = fileOf(noteId, file ?? wordsFile);
+    if (!source.existsSync()) return const [];
+    final raw = jsonDecode(await source.readAsString()) as List;
+    return [
+      for (final row in raw.cast<Map<String, dynamic>>())
+        SpokenWord(
+          text: row['text'] as String,
+          startMs: row['startMs'] as int,
+          lastTokenMs: row['lastTokenMs'] as int,
+        ),
+    ];
   }
 
   Future<List<Note>> notes() async {

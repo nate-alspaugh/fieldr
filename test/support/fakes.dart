@@ -1,0 +1,366 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'package:field_note_capture/app_services.dart';
+import 'package:field_note_capture/app_theme.dart';
+import 'package:field_note_capture/coverage_checklist.dart';
+import 'package:field_note_capture/coverage_engine.dart';
+import 'package:field_note_capture/entry_archive.dart';
+import 'package:field_note_capture/model_readiness.dart';
+import 'package:field_note_capture/note_book.dart';
+import 'package:field_note_capture/note_models.dart';
+import 'package:field_note_capture/note_playback.dart';
+import 'package:field_note_capture/note_writers.dart';
+import 'package:field_note_capture/spoken_timeline.dart';
+import 'package:field_note_capture/transcriber.dart';
+
+class FakeSpeech implements Transcriber {
+  @override
+  final ValueNotifier<String> transcript = ValueNotifier('');
+
+  @override
+  final ValueNotifier<bool> listening = ValueNotifier(false);
+
+  final List<String> _committed = [];
+  String _partial = '';
+  final BytesBuilder _pcm = BytesBuilder();
+  final List<SpokenWord> _words = [];
+  final Map<String, int> spokenAt = {};
+  int _clockMs = 0;
+  bool paused = false;
+  bool started = false;
+  int stops = 0;
+
+  @override
+  void Function(String sentence, double atSec)? onSentence;
+
+  @override
+  void Function(int bufferMs)? onFirstMicAudio;
+
+  void say(String words) {
+    if (paused || !started) return;
+    _partial = _partial.isEmpty ? words : '$_partial $words';
+    for (final w in words.split(' ')) {
+      _words.add(SpokenWord(text: w, startMs: _clockMs, lastTokenMs: _clockMs));
+      spokenAt.putIfAbsent(w, () => _clockMs);
+      _clockMs += 400;
+      _pcm.add(Uint8List(12800));
+    }
+    _emit();
+  }
+
+  void endSentence() {
+    if (_partial.isEmpty) return;
+    _committed.add(_partial);
+    final s = _partial;
+    _partial = '';
+    _emit();
+    onSentence?.call(s, _clockMs / 1000);
+  }
+
+  void _emit() {
+    transcript.value = [..._committed, if (_partial.isNotEmpty) _partial].join(' ');
+  }
+
+  @override
+  bool get isAvailable => true;
+
+  @override
+  String get committedText => _committed.join(' ');
+
+  @override
+  String get partialText => _partial;
+
+  @override
+  Uint8List get takePcm => _pcm.toBytes();
+
+  @override
+  double get audioSeconds => _pcm.length / 32000;
+
+  @override
+  int? spokenAtMs(String quote) {
+    final first = quote.split(' ').first;
+    return spokenAt[first];
+  }
+
+  @override
+  List<SpokenWord> get words => List.of(_words);
+
+  @override
+  Future<bool> init({void Function(String what, int percent)? onDownload}) async =>
+      true;
+
+  @override
+  Future<void> start() async {
+    started = true;
+    paused = false;
+    _committed.clear();
+    _partial = '';
+    _pcm.clear();
+    _words.clear();
+    spokenAt.clear();
+    _clockMs = 0;
+    transcript.value = '';
+    listening.value = true;
+  }
+
+  @override
+  Future<void> streamPcm(Uint8List pcm16) async {}
+
+  @override
+  Future<void> pause() async {
+    paused = true;
+    listening.value = false;
+  }
+
+  @override
+  Future<void> resume() async {
+    paused = false;
+    listening.value = true;
+  }
+
+  @override
+  Future<void> stop() async {
+    endSentence();
+    started = false;
+    stops++;
+    listening.value = false;
+  }
+
+  @override
+  void dispose() {}
+}
+
+class FakeEngine implements CoverageEngine {
+  FakeEngine([Map<String, String>? answers]) : answers = answers ?? {};
+
+  final Map<String, String> answers;
+  int checks = 0;
+  final List<List<String>> asked = [];
+
+  @override
+  String get name => 'fake';
+
+  @override
+  Future<void> begin(List<ChecklistItem> items) async {}
+
+  @override
+  Future<CheckResult> check(String transcript, List<ChecklistItem> items) async {
+    checks++;
+    asked.add([for (final i in items) i.label]);
+    return CheckResult(
+      hits: [
+        for (final item in items)
+          if (answers[item.label] case final quote?)
+            if (Quotes.verbatimFrom(quote, transcript) case final exact?)
+              TopicHit(label: item.label, quote: exact),
+      ],
+      millis: 1,
+    );
+  }
+
+  @override
+  Future<void> end() async {}
+}
+
+class FakeAudioOut implements AudioOut {
+  final StreamController<Duration> _position = StreamController.broadcast();
+  final StreamController<bool> _playing = StreamController.broadcast();
+  final StreamController<void> _done = StreamController.broadcast();
+  final List<String> calls = [];
+
+  @override
+  Stream<Duration> get position => _position.stream;
+
+  @override
+  Stream<bool> get playing => _playing.stream;
+
+  @override
+  Stream<void> get completed => _done.stream;
+
+  @override
+  Future<Duration?> load(String path) async {
+    calls.add('load ${path.split('/').last}');
+    return const Duration(seconds: 30);
+  }
+
+  @override
+  Future<void> play() async {
+    calls.add('play');
+    _playing.add(true);
+  }
+
+  @override
+  Future<void> pause() async {
+    calls.add('pause');
+    _playing.add(false);
+  }
+
+  @override
+  Future<void> seek(Duration at) async {
+    calls.add('seek ${at.inMilliseconds}');
+    _position.add(at);
+  }
+
+  @override
+  Future<void> dispose() async {}
+}
+
+class FakeTopicWriter implements TopicWriter {
+  @override
+  Future<TopicDraft> draft(String sentence) async => TopicDraft(
+        name: 'Retread program',
+        meaning: 'Whether they have tried our retread program.',
+      );
+}
+
+class Harness {
+  Harness._(this.home, this.archive, this.book);
+
+  final Directory home;
+  final EntryArchive archive;
+  final NoteBook book;
+  final FakeSpeech speech = FakeSpeech();
+  final FakeAudioOut audio = FakeAudioOut();
+  late FakeEngine engine = FakeEngine();
+  MicAccess mic = MicAccess.granted;
+  Readiness startState = Readiness.ready;
+  late final ModelReadiness readiness = ModelReadiness(
+    prepareSpeech: (p) async {},
+    prepareModel: (p) async {},
+  );
+  final DateTime now = DateTime(2026, 10, 29, 10, 40);
+  List<PulledItem> Function(CheckResult) readPulled = noPulledItems;
+
+  static bool _ffi = false;
+
+  static Future<Harness> open() async {
+    if (!_ffi) {
+      sqfliteFfiInit();
+      _ffi = true;
+    }
+    final home = await Directory.systemTemp.createTemp('fieldr-ui-test-');
+    final files = Directory('${home.path}/files')..createSync();
+    final archive = await EntryArchive.open(
+      factory: databaseFactoryFfiNoIsolate,
+      path: '${home.path}/fieldr.db',
+      root: files,
+    );
+    final book = NoteBook(archive);
+    await book.ensureSeeded();
+    return Harness._(home, archive, book);
+  }
+
+  Future<void> close() async {
+    await archive.close();
+    await home.delete(recursive: true);
+  }
+
+  AppServices services() => AppServices(
+        book: book,
+        readiness: readiness,
+        speech: speech,
+        engine: engine,
+        playback: NotePlayback(audio),
+        askMic: () async => mic,
+        topicWriter: FakeTopicWriter(),
+        readPulled: (r) => readPulled(r),
+        now: () => now,
+      );
+
+  Widget app(Widget home, {AppServices? services}) => MaterialApp(
+        theme: fieldrTheme(),
+        debugShowCheckedModeBanner: false,
+        builder: (context, child) =>
+            Services(services: services ?? this.services(), child: child!),
+        home: home,
+      );
+
+  Future<String> recordedNote({
+    TalkingPointList? list,
+    List<TopicResult> topics = const [],
+    List<PulledItem> pulled = const [],
+    List<String> sentences = const ['met with rick over at springsteen trucking'],
+    DateTime? at,
+  }) async {
+    final words = <SpokenWord>[];
+    var ms = 0;
+    final spoken = <Spoken>[];
+    for (final s in sentences) {
+      for (final w in s.split(' ')) {
+        words.add(SpokenWord(text: w, startMs: ms, lastTokenMs: ms));
+        ms += 400;
+      }
+      spoken.add(Spoken(atSec: ms / 1000, text: s));
+    }
+    final id = await archive.saveRecording(
+      pcm: Uint8List(32000 * 4),
+      sentences: spoken,
+      words: words,
+      at: at ?? now.subtract(const Duration(minutes: 6)),
+    );
+    await book.saveRecorded(
+      noteId: id,
+      list: list,
+      durationMs: 252000,
+      transcript: sentences.join(' '),
+      topics: topics,
+      pulled: pulled,
+    );
+    return id;
+  }
+}
+
+Future<void> settle(WidgetTester tester, {int rounds = 6}) async {
+  for (var i = 0; i < rounds; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+const PulledItem sampleCompany = PulledItem(
+  id: 'p-company',
+  kind: PulledKind.company,
+  title: 'Riverside Freight Lines',
+  detail: 'Matched in Directory',
+  quote: 'over at riverside freight',
+  atMs: 12000,
+);
+
+const PulledItem sampleKaren = PulledItem(
+  id: 'p-karen',
+  kind: PulledKind.contact,
+  title: 'Karen Liu',
+  detail: '2 Karens match · check above',
+  quote: 'karen asked if i can send',
+  atMs: 62000,
+  checkThis: true,
+  choices: ['Karen Liu', 'Karen Ortiz'],
+  fields: {'heard': 'Karen'},
+);
+
+const PulledItem sampleMessage = PulledItem(
+  id: 'p-message',
+  kind: PulledKind.message,
+  title: 'Send Karen Q4 pricing',
+  detail: 'On Your Day · Friday',
+  quote: 'send the q4 pricing by friday',
+  atMs: 149000,
+  fields: {'channel': 'email', 'to': 'Karen Liu'},
+);
+
+const PulledItem sampleVisit = PulledItem(
+  id: 'p-visit',
+  kind: PulledKind.visit,
+  title: 'Visit Riverside again',
+  detail: 'On Calendar · Nov 12',
+  quote: 'come back on the 12th',
+  atMs: 154000,
+  fields: {'date': 'Thu, Nov 12', 'time': '10:00 AM'},
+);
