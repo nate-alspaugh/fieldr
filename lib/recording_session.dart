@@ -433,8 +433,16 @@ class RecordingSession extends ChangeNotifier {
     return full.length > 120 ? full.substring(full.length - 120) : full;
   }
 
+  bool _disposed = false;
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
   @override
   void dispose() {
+    _disposed = true;
     _stopTimers();
     _detach();
     super.dispose();

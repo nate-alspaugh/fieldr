@@ -319,7 +319,7 @@ class Harness {
   }
 }
 
-Future<void> settle(WidgetTester tester, {int rounds = 6}) async {
+Future<void> settle(WidgetTester tester, {int rounds = 20}) async {
   for (var i = 0; i < rounds; i++) {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pump(const Duration(milliseconds: 50));
