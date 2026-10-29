@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -54,6 +55,7 @@ class _EntryScreenState extends State<EntryScreen> {
   int _clockLeadMs = 0;
 
   static const Duration _judgeInterval = Duration(milliseconds: 250);
+  static const int _macReplays = int.fromEnvironment('FN_MAC_REPLAYS');
   static const int _minJudgeChars = 12;
 
   bool _replaying = false;
@@ -93,6 +95,20 @@ class _EntryScreenState extends State<EntryScreen> {
     final list = await _store.load();
     if (!mounted) return;
     setState(() => _checklist = list);
+    if (Platform.isMacOS && _macReplays > 0) await _runMacReplays();
+  }
+
+  Future<void> _runMacReplays() async {
+    await _prepare();
+    if (_phase != _Phase.ready) {
+      DiagLog.line('=== MAC REPLAYS ABORTED status="$_status" ===');
+      exit(1);
+    }
+    for (var i = 0; i < _macReplays; i++) {
+      await _replay();
+    }
+    DiagLog.line('=== MAC REPLAYS DONE count=$_macReplays ===');
+    exit(0);
   }
 
   void _onTranscript() {
@@ -118,7 +134,9 @@ class _EntryScreenState extends State<EntryScreen> {
       _status = 'Setting up…';
     });
     try {
-      final mic = await Permission.microphone.request();
+      final mic = Platform.isMacOS
+          ? PermissionStatus.granted
+          : await Permission.microphone.request();
       if (!mic.isGranted) {
         setState(() {
           _phase = _Phase.idle;

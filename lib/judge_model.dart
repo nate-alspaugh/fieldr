@@ -31,6 +31,9 @@ class JudgeModel {
     if (_model != null) return;
     const fileName = ModelConfig.llmModelFileName;
     final localPath = await _preloadedPath(fileName);
+    if (localPath == null && Platform.isMacOS) {
+      throw StateError('Copy $fileName into the app support folder first.');
+    }
     final base = FlutterEdgeAi.installModel(
       modelType: ModelType.gemma4,
       fileType: ModelFileType.litertlm,
@@ -61,7 +64,9 @@ class JudgeModel {
   }
 
   Future<String?> _preloadedPath(String fileName) async {
-    final dir = await getExternalStorageDirectory();
+    final dir = Platform.isAndroid
+        ? await getExternalStorageDirectory()
+        : await getApplicationSupportDirectory();
     if (dir == null) return null;
     final file = File('${dir.path}/$fileName');
     return file.existsSync() ? file.path : null;

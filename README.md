@@ -21,6 +21,21 @@ flutter run --release
 
 First launch pulls ~210 MB of models over wifi. After that, fully offline.
 
+## Mac test build (dev only, never shipped)
+
+`macos/` exists only to replay saved clips on a Mac before a phone is plugged in.
+It proves transcript and topic picks, not phone speed.
+
+```bash
+flutter build macos --debug --dart-define=FN_MAC_REPLAYS=3
+```
+
+With `FN_MAC_REPLAYS` set, the app runs Set up, replays `last-entry.wav` that many
+times, writes `fieldr.log`, and quits. Its files live in
+`~/Library/Containers/com.fieldnote.fieldNoteCapture/Data/Library/Application Support/com.fieldnote.fieldNoteCapture/`.
+Put a copy of `gemma-4-E2B-it.litertlm` and a copy of the clip (as `last-entry.wav`)
+there first. The Mac build never downloads the AI model.
+
 ## Where things are
 
 ```

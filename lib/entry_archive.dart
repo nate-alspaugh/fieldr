@@ -16,7 +16,7 @@ class Spoken {
 
 class EntryArchive {
   static Future<Directory> _dir() async =>
-      await getExternalStorageDirectory() ??
+      (Platform.isAndroid ? await getExternalStorageDirectory() : null) ??
       await getApplicationSupportDirectory();
 
   static Future<void> saveAudio(Uint8List pcm, int sampleRate) async {

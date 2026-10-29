@@ -11,8 +11,9 @@ class DiagLog {
 
   static Future<void> init() async {
     try {
-      final dir = await getExternalStorageDirectory() ??
-          await getApplicationSupportDirectory();
+      final dir =
+          (Platform.isAndroid ? await getExternalStorageDirectory() : null) ??
+              await getApplicationSupportDirectory();
       final f = File('${dir.path}/fieldr.log');
       f.writeAsStringSync(
         '=== fieldr.log opened ${DateTime.now().toIso8601String()} ===\n',
