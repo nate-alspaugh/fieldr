@@ -31,6 +31,9 @@ class JudgeModel {
     if (_model != null) return;
     const fileName = ModelConfig.llmModelFileName;
     final localPath = await _preloadedPath(fileName);
+    if (localPath == null && Platform.isMacOS) {
+      throw StateError('Copy $fileName into the app support folder first.');
+    }
     final base = FlutterEdgeAi.installModel(
       modelType: ModelType.gemma4,
       fileType: ModelFileType.litertlm,

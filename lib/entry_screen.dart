@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -56,6 +57,7 @@ class _EntryScreenState extends State<EntryScreen> {
   int _clockLeadMs = 0;
 
   static const Duration _judgeInterval = Duration(milliseconds: 250);
+  static const int _macReplays = int.fromEnvironment('FN_MAC_REPLAYS');
   static const int _minJudgeChars = 12;
 
   bool _replaying = false;
@@ -95,6 +97,30 @@ class _EntryScreenState extends State<EntryScreen> {
     final list = await _store.load();
     if (!mounted) return;
     setState(() => _checklist = list);
+    if (Platform.isMacOS && _macReplays > 0) await _runMacReplays();
+  }
+
+  Future<void> _runMacReplays() async {
+    await _prepare();
+    if (_phase != _Phase.ready) {
+      DiagLog.line('=== MAC REPLAYS ABORTED status="$_status" ===');
+      exit(1);
+    }
+    final archive = await EntryArchive.forApp();
+    final imported = await archive.importLastEntry();
+    final notes = await archive.notes();
+    final note = notes.where((n) => n.id == imported.noteId).firstOrNull;
+    if (note == null) {
+      DiagLog.line('=== MAC REPLAYS ABORTED no imported last-entry.wav ===');
+      exit(1);
+    }
+    DiagLog.line('=== MAC REPLAYS note=${note.id} sha256=${note.audioSha256} '
+        'import=${imported.outcome.name} notes=${notes.length} ===');
+    for (var i = 0; i < _macReplays; i++) {
+      await _replay(note);
+    }
+    DiagLog.line('=== MAC REPLAYS DONE count=$_macReplays ===');
+    exit(0);
   }
 
   void _onTranscript() {
@@ -120,7 +146,9 @@ class _EntryScreenState extends State<EntryScreen> {
       _status = 'Setting up…';
     });
     try {
-      final mic = await Permission.microphone.request();
+      final mic = Platform.isMacOS
+          ? PermissionStatus.granted
+          : await Permission.microphone.request();
       if (!mic.isGranted) {
         setState(() {
           _phase = _Phase.idle;
@@ -370,14 +398,14 @@ class _EntryScreenState extends State<EntryScreen> {
     return full.length > 120 ? full.substring(full.length - 120) : full;
   }
 
-  Future<void> _replay() async {
+  Future<void> _replay([Note? chosen]) async {
     final checklist = _checklist;
     if (checklist == null || _replaying) return;
     final EntryArchive archive;
     final List<Note> notes;
     try {
       archive = await EntryArchive.forApp();
-      notes = await archive.notes();
+      notes = chosen == null ? await archive.notes() : [chosen];
     } catch (e) {
       DiagLog.line('FNARCH notes failed: $e');
       setState(() => _status = 'Saved notes could not be read.');
@@ -388,7 +416,7 @@ class _EntryScreenState extends State<EntryScreen> {
       setState(() => _status = 'No saved recording to replay yet.');
       return;
     }
-    final note = await _pickNote(notes);
+    final note = chosen ?? await _pickNote(notes);
     if (note == null || !mounted || _replaying) return;
     final Uint8List pcm;
     try {
