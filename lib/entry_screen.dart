@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -16,6 +17,7 @@ import 'model_config.dart';
 import 'diag_log.dart';
 import 'sherpa_transcriber.dart';
 import 'transcriber.dart';
+import 'wav.dart';
 
 class EntryScreen extends StatefulWidget {
   const EntryScreen({super.key});
@@ -208,12 +210,31 @@ class _EntryScreenState extends State<EntryScreen> {
     await _asr.stop();
     await _finishEntry();
     final checklist = _checklist;
-    await EntryArchive.saveAudio(_asr.takePcm, ModelConfig.sampleRate);
-    await EntryArchive.saveSentences(_spoken);
+    await _saveRecording();
     if (!mounted) return;
     setState(() => _phase = _Phase.ready);
     DiagLog.line('=== ENTRY END judged=$_judged '
         'covered=${checklist?.coveredCount} ===');
+  }
+
+  Future<void> _saveRecording() async {
+    final pcm = _asr.takePcm;
+    if (pcm.isEmpty) return;
+    final words = _asr.words;
+    try {
+      final archive = await EntryArchive.forApp();
+      final noteId = await archive.saveRecording(
+        pcm: pcm,
+        sentences: List.of(_spoken),
+        words: words,
+      );
+      DiagLog.line('FNARCH saved note=$noteId '
+          'audio=${pcm.length + wavHeaderBytes}B '
+          '${(pcm.length / 2 / ModelConfig.sampleRate).toStringAsFixed(1)}s '
+          'sentences=${_spoken.length} words=${words.length}');
+    } catch (e) {
+      DiagLog.line('FNARCH save failed: $e');
+    }
   }
 
   Future<void> _finishEntry() async {
@@ -352,9 +373,34 @@ class _EntryScreenState extends State<EntryScreen> {
   Future<void> _replay() async {
     final checklist = _checklist;
     if (checklist == null || _replaying) return;
-    final pcm = await EntryArchive.loadAudioPcm();
-    if (pcm.isEmpty) {
+    final EntryArchive archive;
+    final List<Note> notes;
+    try {
+      archive = await EntryArchive.forApp();
+      notes = await archive.notes();
+    } catch (e) {
+      DiagLog.line('FNARCH notes failed: $e');
+      setState(() => _status = 'Saved notes could not be read.');
+      return;
+    }
+    if (!mounted) return;
+    if (notes.isEmpty) {
       setState(() => _status = 'No saved recording to replay yet.');
+      return;
+    }
+    final note = await _pickNote(notes);
+    if (note == null || !mounted || _replaying) return;
+    final Uint8List pcm;
+    try {
+      pcm = await archive.audioPcm(note);
+    } catch (e) {
+      DiagLog.line('FNARCH replay read failed note=${note.id}: $e');
+      setState(() => _status = 'That note could not be read.');
+      return;
+    }
+    if (!mounted) return;
+    if (pcm.isEmpty) {
+      setState(() => _status = 'That note has no audio to replay.');
       return;
     }
     final seconds = pcm.length / 2 / ModelConfig.sampleRate;
@@ -367,9 +413,10 @@ class _EntryScreenState extends State<EntryScreen> {
       _finalMs = null;
       _status = 'Replaying ${seconds.toStringAsFixed(1)}s of saved audio…';
     });
-    final wholeWords = await EntryArchive.wholeWordsSetting();
+    final wholeWords = await archive.wholeWordsSetting();
     DiagLog.line('=== REPLAY START audio=${seconds.toStringAsFixed(1)}s '
-        'engine=${_engine.name} wholeWords=$wholeWords ===');
+        'engine=${_engine.name} wholeWords=$wholeWords '
+        'note=${note.id} sha256=${note.audioSha256} ===');
     await _beginWatching(checklist);
     _clock
       ..reset()
@@ -385,6 +432,20 @@ class _EntryScreenState extends State<EntryScreen> {
     setState(() => _replaying = false);
     DiagLog.line('=== REPLAY END judged=$_judged '
         'covered=${checklist.coveredCount} ===');
+  }
+
+  Future<Note?> _pickNote(List<Note> notes) {
+    final t = Tokens.of(context);
+    return showModalBottomSheet<Note>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: t.scrim,
+      builder: (sheetContext) => _NotePicker(
+        notes: notes,
+        onPick: (note) => Navigator.of(sheetContext).pop(note),
+      ),
+    );
   }
 
   void _addItem() {
@@ -697,6 +758,83 @@ class _EntryScreenState extends State<EntryScreen> {
         );
     }
   }
+}
+
+class _NotePicker extends StatelessWidget {
+  const _NotePicker({required this.notes, required this.onPick});
+
+  final List<Note> notes;
+  final ValueChanged<Note> onPick;
+
+  static String _two(int n) => n.toString().padLeft(2, '0');
+
+  static String _when(DateTime at) =>
+      '${at.year}-${_two(at.month)}-${_two(at.day)} '
+      '${_two(at.hour)}:${_two(at.minute)}';
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    return Plane(
+      fill: t.surface,
+      radius: BorderRadius.vertical(top: Radius.circular(t.r2Xl)),
+      shadows: t.e4,
+      rim: t.rimAlpha,
+      child: SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.7,
+          ),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(t.s20, t.s20, t.s20, t.s12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const MicroLabel('replay a saved note'),
+                SizedBox(height: t.labelGap),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final note in notes) _row(t, note),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _row(Tokens t, Note note) => Pressable(
+        onPressed: () => onPick(note),
+        builder: (context, pressed) => SizedBox(
+          height: t.tapTarget + t.s12,
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(note.title, style: t.bodyStrong),
+                    Text(
+                      '${_when(note.createdAt)} · '
+                      '${note.audioSeconds.toStringAsFixed(1)}s',
+                      style: t.caption,
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.replay, size: 18, color: t.faint),
+            ],
+          ),
+        ),
+      );
 }
 
 class _Snapshot {

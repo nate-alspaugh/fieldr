@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:path_provider/path_provider.dart';
+import 'app_paths.dart';
 
 class DiagLog {
   DiagLog._();
@@ -11,8 +11,7 @@ class DiagLog {
 
   static Future<void> init() async {
     try {
-      final dir = await getExternalStorageDirectory() ??
-          await getApplicationSupportDirectory();
+      final dir = await AppPaths.files();
       final f = File('${dir.path}/fieldr.log');
       f.writeAsStringSync(
         '=== fieldr.log opened ${DateTime.now().toIso8601String()} ===\n',

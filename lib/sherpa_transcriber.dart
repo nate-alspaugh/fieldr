@@ -61,6 +61,9 @@ class SherpaTranscriber implements Transcriber {
   int? spokenAtMs(String quote) => _timeline.lastWordSpokenAtMs(quote);
 
   @override
+  List<SpokenWord> get words => _timeline.words;
+
+  @override
   Future<bool> init({
     void Function(String what, int percent)? onDownload,
   }) async {

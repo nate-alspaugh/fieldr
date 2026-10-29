@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
-import 'package:path_provider/path_provider.dart';
 
+import 'app_paths.dart';
 import 'diag_log.dart';
 import 'model_config.dart';
 
@@ -61,8 +61,7 @@ class JudgeModel {
   }
 
   Future<String?> _preloadedPath(String fileName) async {
-    final dir = await getExternalStorageDirectory();
-    if (dir == null) return null;
+    final dir = await AppPaths.files();
     final file = File('${dir.path}/$fileName');
     return file.existsSync() ? file.path : null;
   }

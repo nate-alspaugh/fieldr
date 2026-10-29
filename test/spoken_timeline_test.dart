@@ -49,4 +49,27 @@ void main() {
     timeline.reset();
     expect(timeline.lastWordSpokenAtMs('met with rick'), isNull);
   });
+
+  test('word times join a word\'s pieces and run across sentences', () {
+    final timeline = SpokenTimeline()
+      ..showPartial([' met', ' with', ' ri', 'ck'], [0.40, 0.72, 1.00, 1.12],
+          segmentStartMs: 0)
+      ..commitPartial()
+      ..showPartial(['▁next', '▁wed', 'nes', 'day'], [0.20, 0.60, 0.80, 0.96],
+          segmentStartMs: 9700);
+
+    expect(
+      [for (final w in timeline.words) w.toJson()],
+      [
+        {'text': 'met', 'startMs': 400, 'lastTokenMs': 400},
+        {'text': 'with', 'startMs': 720, 'lastTokenMs': 720},
+        {'text': 'rick', 'startMs': 1000, 'lastTokenMs': 1120},
+        {'text': 'next', 'startMs': 9900, 'lastTokenMs': 9900},
+        {'text': 'wednesday', 'startMs': 10300, 'lastTokenMs': 10660},
+      ],
+    );
+
+    timeline.reset();
+    expect(timeline.words, isEmpty);
+  });
 }

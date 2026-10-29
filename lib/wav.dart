@@ -1,16 +1,17 @@
 import 'dart:typed_data';
 
+const int wavHeaderBytes = 44;
+
 Uint8List wavFromPcm16(
   Uint8List pcm, {
   required int sampleRate,
   int channels = 1,
 }) {
-  const headerBytes = 44;
   const bitsPerSample = 16;
   final byteRate = sampleRate * channels * bitsPerSample ~/ 8;
   final blockAlign = channels * bitsPerSample ~/ 8;
 
-  final out = Uint8List(headerBytes + pcm.length);
+  final out = Uint8List(wavHeaderBytes + pcm.length);
   final view = ByteData.view(out.buffer);
 
   void ascii(int offset, String tag) {
@@ -33,6 +34,6 @@ Uint8List wavFromPcm16(
   ascii(36, 'data');
   view.setUint32(40, pcm.length, Endian.little);
 
-  out.setRange(headerBytes, out.length, pcm);
+  out.setRange(wavHeaderBytes, out.length, pcm);
   return out;
 }
