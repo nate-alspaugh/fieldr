@@ -60,8 +60,13 @@ If none of these topics is covered, answer NONE.''';
     final session = await _model.openSession(maxOutputTokens: 64);
     final setupMs = sw.elapsedMilliseconds;
     final Reply reply;
+    final int promptTokens;
+    final int tokenizeMs;
     try {
       reply = await JudgeModel.ask(session, prompt);
+      final tokenizing = Stopwatch()..start();
+      promptTokens = await session.sizeInTokens(prompt);
+      tokenizeMs = tokenizing.elapsedMilliseconds;
     } finally {
       await session.close();
     }
@@ -88,7 +93,9 @@ If none of these topics is covered, answer NONE.''';
     DiagLog.line('FNCHECK engine=$name n=$_checks '
         'total=${sw.elapsedMilliseconds}ms setup=${setupMs}ms '
         'ttft=${reply.firstTokenMs}ms outTok=${reply.outTokens} '
-        'promptChars=${prompt.length} '
+        'promptChars=${prompt.length} promptTok=$promptTokens '
+        'tokenizeMs=$tokenizeMs '
+        '${promptTokens == (prompt.length / 2).ceil() ? 'promptTokLooksEstimated ' : ''}'
         'asked=${[for (final i in asking) i.label]} '
         'hits=${[for (final h in hits) h.label]} open=${_open.toList()} '
         '${rejected.isEmpty ? '' : 'rejected=$rejected '}'
