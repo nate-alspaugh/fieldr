@@ -233,12 +233,13 @@ class _EntryScreenState extends State<EntryScreen> {
   int get _nowMs => _clock.elapsedMilliseconds + _clockLeadMs;
 
   Future<void> _stop() async {
+    setState(() => _finalising = true);
     _judgeTimer?.cancel();
     _judgeTimer = null;
     await _asr.stop();
+    await _saveRecording();
     await _finishEntry();
     final checklist = _checklist;
-    await _saveRecording();
     if (!mounted) return;
     setState(() => _phase = _Phase.ready);
     DiagLog.line('=== ENTRY END judged=$_judged '
@@ -441,9 +442,8 @@ class _EntryScreenState extends State<EntryScreen> {
       _finalMs = null;
       _status = 'Replaying ${seconds.toStringAsFixed(1)}s of saved audio…';
     });
-    final wholeWords = await archive.wholeWordsSetting();
     DiagLog.line('=== REPLAY START audio=${seconds.toStringAsFixed(1)}s '
-        'engine=${_engine.name} wholeWords=$wholeWords '
+        'engine=${_engine.name} '
         'note=${note.id} sha256=${note.audioSha256} ===');
     await _beginWatching(checklist);
     _clock
@@ -750,18 +750,15 @@ class _EntryScreenState extends State<EntryScreen> {
   }
 
   Widget _button() {
+    if (_finalising) {
+      return const PrimaryButton(label: 'Reading it back', onPressed: null);
+    }
     switch (_phase) {
       case _Phase.idle:
         return PrimaryButton(label: 'Set up', onPressed: _prepare);
       case _Phase.preparing:
         return const PrimaryButton(label: 'Setting up', onPressed: null);
       case _Phase.ready:
-        if (_finalising) {
-          return const PrimaryButton(
-            label: 'Reading it back',
-            onPressed: null,
-          );
-        }
         return Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
