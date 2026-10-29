@@ -5,6 +5,7 @@ import '../app_services.dart';
 import '../app_theme.dart';
 import '../design_tokens.dart';
 import '../note_models.dart';
+import '../recording_control.dart';
 import '../recording_session.dart';
 import '../widgets/parts.dart';
 import 'item_sheets.dart';
@@ -22,6 +23,8 @@ class RecordingScreen extends StatefulWidget {
 
 class _RecordingScreenState extends State<RecordingScreen> {
   RecordingSession? _session;
+  late final RecordingControl _control =
+      RecordingControl(onStopTapped: _onLockScreenStop);
   int _lastCovered = 0;
 
   @override
@@ -37,6 +40,7 @@ class _RecordingScreenState extends State<RecordingScreen> {
       writer: services.noteWriter,
       readPulled: services.readPulled,
       lockedClient: widget.lockedClient,
+      control: _control,
       now: services.now,
     )..addListener(_onChange);
     _session = session;
@@ -48,13 +52,15 @@ class _RecordingScreenState extends State<RecordingScreen> {
     final session = _session;
     if (session != null) {
       session.removeListener(_onChange);
-      if (session.phase == RecordingPhase.listening ||
-          session.phase == RecordingPhase.paused) {
-        session.discard();
-      }
+      if (session.isOpen) session.discard();
       session.dispose();
     }
+    _control.dispose();
     super.dispose();
+  }
+
+  void _onLockScreenStop() {
+    if (mounted && _session!.isOpen) _finish();
   }
 
   void _onChange() {
@@ -154,9 +160,13 @@ class _RecordingScreenState extends State<RecordingScreen> {
                         _CoverageHeader(session: session)
                       else
                         _NoListHeader(session: session),
-                      if (session.phase == RecordingPhase.paused) ...[
+                      if (session.isPaused) ...[
                         SizedBox(height: t.s16),
-                        _PausedBanner(onResume: session.resume),
+                        _PausedBanner(
+                          forCall:
+                              session.phase == RecordingPhase.callPaused,
+                          onResume: session.resume,
+                        ),
                       ],
                       SizedBox(height: t.s20),
                       _ListeningCard(session: session),
@@ -314,8 +324,9 @@ class _NoListHeader extends StatelessWidget {
 }
 
 class _PausedBanner extends StatelessWidget {
-  const _PausedBanner({required this.onResume});
+  const _PausedBanner({required this.forCall, required this.onResume});
 
+  final bool forCall;
   final VoidCallback onResume;
 
   @override
@@ -330,13 +341,19 @@ class _PausedBanner extends StatelessWidget {
             children: [
               Icon(Icons.pause, color: t.onInk, size: 20),
               SizedBox(width: t.s8),
-              Text('Paused', style: t.sectionTitle.copyWith(color: t.onInk)),
+              Text(
+                forCall ? 'Paused for a call' : 'Paused',
+                style: t.sectionTitle.copyWith(color: t.onInk),
+              ),
             ],
           ),
           SizedBox(height: t.s4),
           Text(
-            'The timer and microphone are stopped. Topics still check off '
-            'from what you already said.',
+            forCall
+                ? 'Picks up the same note when the call ends. Topics still '
+                    'check off from what you already said.'
+                : 'The timer and microphone are stopped. Topics still check '
+                    'off from what you already said.',
             style: t.caption.copyWith(color: t.onInkMuted),
           ),
           SizedBox(height: t.s16),
@@ -373,7 +390,7 @@ class _ListeningCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
-    final paused = session.phase == RecordingPhase.paused;
+    final paused = session.isPaused;
     final current = session.currentLine;
     final previous = session.previousLine;
     final matched = session.justNow;
@@ -446,7 +463,7 @@ class _BottomBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
-    final paused = session.phase == RecordingPhase.paused;
+    final paused = session.isPaused;
     final finishing = session.phase == RecordingPhase.finishing;
     final live = session.phase == RecordingPhase.listening;
     return Container(

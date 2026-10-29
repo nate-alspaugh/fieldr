@@ -8,6 +8,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'app_services.dart';
 import 'app_theme.dart';
 import 'checklist_store.dart';
+import 'cloud_backup.dart';
 import 'diag_log.dart';
 import 'engine_choice.dart';
 import 'entry_archive.dart';
@@ -29,6 +30,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await DiagLog.init();
   await _importLastEntry();
+  await _applyCloudBackup();
   await FlutterEdgeAi.initialize(
     inferenceEngines: const [LiteRtLmEngine()],
   );
@@ -46,6 +48,14 @@ Future<void> _importLastEntry() async {
     DiagLog.line('FNIMPORT ${result.outcome.name} note=${result.noteId}');
   } catch (e) {
     DiagLog.line('FNIMPORT failed: $e');
+  }
+}
+
+Future<void> _applyCloudBackup() async {
+  try {
+    await CloudBackup.apply();
+  } catch (e) {
+    DiagLog.line('FNBACKUP apply failed: $e');
   }
 }
 
@@ -77,7 +87,10 @@ Future<AppServices> _services() async {
 Future<MicAccess> _askMic() async {
   if (Platform.isMacOS) return MicAccess.granted;
   final status = await Permission.microphone.request();
-  if (status.isGranted) return MicAccess.granted;
+  if (status.isGranted) {
+    if (Platform.isAndroid) await Permission.notification.request();
+    return MicAccess.granted;
+  }
   if (status.isPermanentlyDenied || status.isRestricted) {
     return MicAccess.blocked;
   }

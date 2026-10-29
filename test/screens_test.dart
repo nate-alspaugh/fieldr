@@ -213,13 +213,13 @@ void main() {
       await tester.pump();
       expect(find.text('Paused'), findsWidgets);
       expect(find.textContaining('Topics still check off'), findsOneWidget);
-      expect(h.speech.paused, isTrue);
+      expect(h.speech.paused.value, isTrue);
       final shown = tester.widget<Text>(find.byKey(const Key('record-timer'))).data;
       await tester.pump(const Duration(seconds: 3));
       expect(tester.widget<Text>(find.byKey(const Key('record-timer'))).data, shown);
       await tester.tap(find.bySemanticsLabel('Resume').first);
       await tester.pump();
-      expect(h.speech.paused, isFalse);
+      expect(h.speech.paused.value, isFalse);
       expect(find.text('Recording'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });

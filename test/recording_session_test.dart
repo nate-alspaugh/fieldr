@@ -62,15 +62,33 @@ void main() {
     h.speech.say('met with rick and we talked payment plans for them');
     await s.pause();
     expect(s.phase, RecordingPhase.paused);
-    expect(h.speech.paused, isTrue);
+    expect(h.speech.paused.value, isTrue);
     final frozen = s.elapsed;
     await waitFor(() => s.coveredCount == 2);
     expect(s.elapsed, frozen);
     h.speech.say('this is not heard');
     expect(s.transcript.contains('not heard'), isFalse);
     await s.resume();
-    expect(h.speech.paused, isFalse);
+    expect(h.speech.paused.value, isFalse);
     expect(s.phase, RecordingPhase.listening);
+    await s.discard();
+  });
+
+  test('a call pauses the note and its end resumes the same note', () async {
+    final s = session(on: list);
+    await s.start();
+    h.speech.say('met with rick');
+    h.speech.paused.value = true;
+    expect(s.phase, RecordingPhase.callPaused);
+    expect(s.isPaused, isTrue);
+    final frozen = s.elapsed;
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(s.elapsed, frozen);
+    h.speech.paused.value = false;
+    expect(s.phase, RecordingPhase.listening);
+    await s.pause();
+    h.speech.paused.value = false;
+    expect(s.phase, RecordingPhase.paused);
     await s.discard();
   });
 

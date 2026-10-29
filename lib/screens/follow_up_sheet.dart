@@ -88,10 +88,7 @@ class _FollowUpState extends State<_FollowUp> {
   @override
   void dispose() {
     final s = widget.session;
-    if (s.phase == RecordingPhase.listening ||
-        s.phase == RecordingPhase.paused) {
-      s.discard();
-    }
+    if (s.isOpen) s.discard();
     s.dispose();
     super.dispose();
   }

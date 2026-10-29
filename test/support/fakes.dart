@@ -33,7 +33,8 @@ class FakeSpeech implements Transcriber {
   final List<SpokenWord> _words = [];
   final Map<String, int> spokenAt = {};
   int _clockMs = 0;
-  bool paused = false;
+  @override
+  final ValueNotifier<bool> paused = ValueNotifier(false);
   bool started = false;
   int stops = 0;
 
@@ -44,7 +45,7 @@ class FakeSpeech implements Transcriber {
   void Function(int bufferMs)? onFirstMicAudio;
 
   void say(String words) {
-    if (paused || !started) return;
+    if (paused.value || !started) return;
     _partial = _partial.isEmpty ? words : '$_partial $words';
     for (final w in words.split(' ')) {
       _words.add(SpokenWord(text: w, startMs: _clockMs, lastTokenMs: _clockMs));
@@ -99,7 +100,7 @@ class FakeSpeech implements Transcriber {
   @override
   Future<void> start() async {
     started = true;
-    paused = false;
+    paused.value = false;
     _committed.clear();
     _partial = '';
     _pcm.clear();
@@ -115,13 +116,13 @@ class FakeSpeech implements Transcriber {
 
   @override
   Future<void> pause() async {
-    paused = true;
+    paused.value = true;
     listening.value = false;
   }
 
   @override
   Future<void> resume() async {
-    paused = false;
+    paused.value = false;
     listening.value = true;
   }
 
@@ -129,6 +130,7 @@ class FakeSpeech implements Transcriber {
   Future<void> stop() async {
     endSentence();
     started = false;
+    paused.value = false;
     stops++;
     listening.value = false;
   }

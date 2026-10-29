@@ -7,6 +7,8 @@ abstract class Transcriber {
 
   ValueNotifier<bool> get listening;
 
+  ValueNotifier<bool> get paused;
+
   bool get isAvailable;
 
   String get committedText;
@@ -30,6 +32,10 @@ abstract class Transcriber {
   Future<void> start();
 
   Future<void> streamPcm(Uint8List pcm16);
+
+  Future<void> pause();
+
+  Future<void> resume();
 
   Future<void> stop();
 

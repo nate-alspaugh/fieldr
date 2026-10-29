@@ -11,10 +11,19 @@ import 'model_config.dart';
 import 'note_book.dart';
 import 'note_models.dart';
 import 'note_writers.dart';
+import 'recording_control.dart';
 import 'transcriber.dart';
 import 'wav.dart';
 
-enum RecordingPhase { idle, listening, paused, finishing, done, discarded }
+enum RecordingPhase {
+  idle,
+  listening,
+  paused,
+  callPaused,
+  finishing,
+  done,
+  discarded,
+}
 
 class LiveTopic {
   LiveTopic(this.topic) : item = topic.toChecklistItem();
@@ -45,6 +54,7 @@ class RecordingSession extends ChangeNotifier {
     this.readPulled = noPulledItems,
     this.lockedClient,
     this.followUp,
+    this.control,
     DateTime Function()? now,
   })  : _now = now ?? DateTime.now,
         topics = [for (final t in list?.topics ?? const <Topic>[]) LiveTopic(t)];
@@ -57,6 +67,7 @@ class RecordingSession extends ChangeNotifier {
   final PulledReader readPulled;
   final String? lockedClient;
   final FollowUpTarget? followUp;
+  final RecordingControl? control;
   final DateTime Function() _now;
 
   final List<LiveTopic> topics;
@@ -79,6 +90,9 @@ class RecordingSession extends ChangeNotifier {
 
   RecordingPhase get phase => _phase;
   bool get hasList => list != null;
+  bool get isPaused =>
+      _phase == RecordingPhase.paused || _phase == RecordingPhase.callPaused;
+  bool get isOpen => _phase == RecordingPhase.listening || isPaused;
   Duration get elapsed => _elapsed.elapsed;
   String? get matchedTopic => _matched;
 
@@ -155,6 +169,7 @@ class RecordingSession extends ChangeNotifier {
     if (_phase != RecordingPhase.idle) return;
     speech.transcript.addListener(_onTranscript);
     speech.onSentence = _onSentence;
+    speech.paused.addListener(_onMicPaused);
     _phase = RecordingPhase.listening;
     notifyListeners();
     DiagLog.line('=== NOTE START list=${list?.name ?? 'none'} '
@@ -164,6 +179,7 @@ class RecordingSession extends ChangeNotifier {
     _elapsed
       ..reset()
       ..start();
+    await control?.show(paused: false, elapsed: Duration.zero);
     await speech.start();
     _checkTimer = Timer.periodic(checkEvery, (_) => _tick());
     _clockTimer = Timer.periodic(
@@ -174,20 +190,42 @@ class RecordingSession extends ChangeNotifier {
 
   Future<void> pause() async {
     if (_phase != RecordingPhase.listening) return;
-    _elapsed.stop();
+    _enterPause(RecordingPhase.paused);
     await speech.pause();
-    _phase = RecordingPhase.paused;
-    notifyListeners();
     DiagLog.line('FNNOTE paused at ${_elapsed.elapsedMilliseconds}ms');
   }
 
   Future<void> resume() async {
-    if (_phase != RecordingPhase.paused) return;
+    if (!isPaused) return;
+    _leavePause();
     await speech.resume();
+    DiagLog.line('FNNOTE resumed');
+  }
+
+  void _enterPause(RecordingPhase why) {
+    _elapsed.stop();
+    _phase = why;
+    notifyListeners();
+    control?.show(paused: true, elapsed: _elapsed.elapsed);
+  }
+
+  void _leavePause() {
     _elapsed.start();
     _phase = RecordingPhase.listening;
     notifyListeners();
-    DiagLog.line('FNNOTE resumed');
+    control?.show(paused: false, elapsed: _elapsed.elapsed);
+  }
+
+  void _onMicPaused() {
+    final micPaused = speech.paused.value;
+    if (micPaused && _phase == RecordingPhase.listening) {
+      _enterPause(RecordingPhase.callPaused);
+      DiagLog.line('FNNOTE paused for a call at '
+          '${_elapsed.elapsedMilliseconds}ms');
+    } else if (!micPaused && _phase == RecordingPhase.callPaused) {
+      _leavePause();
+      DiagLog.line('FNNOTE call ended, resumed');
+    }
   }
 
   void pickName(PulledItem item, String choice) {
@@ -210,14 +248,13 @@ class RecordingSession extends ChangeNotifier {
   }
 
   Future<String?> finish() async {
-    if (_phase != RecordingPhase.listening && _phase != RecordingPhase.paused) {
-      return null;
-    }
+    if (!isOpen) return null;
     _phase = RecordingPhase.finishing;
     notifyListeners();
     _stopTimers();
     _elapsed.stop();
     await speech.stop();
+    await control?.hide();
     while (_judging) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
@@ -319,6 +356,7 @@ class RecordingSession extends ChangeNotifier {
     _elapsed.stop();
     _watching = false;
     await speech.stop();
+    await control?.hide();
     await engine.end();
     _detach();
     _phase = RecordingPhase.discarded;
@@ -334,6 +372,7 @@ class RecordingSession extends ChangeNotifier {
   }
 
   void _detach() {
+    speech.paused.removeListener(_onMicPaused);
     speech.transcript.removeListener(_onTranscript);
     speech.onSentence = null;
   }
