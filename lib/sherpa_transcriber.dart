@@ -19,11 +19,15 @@ class SherpaTranscriber implements Transcriber {
   @override
   final ValueNotifier<bool> listening = ValueNotifier<bool>(false);
 
+  @override
+  final ValueNotifier<bool> paused = ValueNotifier<bool>(false);
+
   final AudioRecorder _recorder = AudioRecorder();
 
   sherpa.OnlineRecognizer? _recognizer;
   sherpa.OnlineStream? _stream;
   StreamSubscription<Uint8List>? _audioSub;
+  StreamSubscription<RecordState>? _stateSub;
 
   final Pcm16Decoder _pcm = Pcm16Decoder();
   final BytesBuilder _take = BytesBuilder(copy: false);
@@ -118,14 +122,34 @@ class SherpaTranscriber implements Transcriber {
         numChannels: 1,
         echoCancel: true,
         noiseSuppress: true,
+        audioInterruption: AudioInterruptionMode.pauseResume,
       ),
     );
     _audioSub = audio.listen(_onAudio, onError: (Object e) {
       DiagLog.line('FNASR audio stream error: $e');
     });
+    _stateSub = _recorder.onStateChanged().listen(_onRecordState);
     listening.value = true;
     DiagLog.line('FNASR listening');
   }
+
+  void _onRecordState(RecordState state) {
+    final nowPaused = state == RecordState.pause;
+    if (state == RecordState.stop || nowPaused == paused.value) return;
+    if (nowPaused) {
+      _endSegment();
+      _emit();
+    }
+    paused.value = nowPaused;
+    DiagLog.line('FNASR ${nowPaused ? 'paused' : 'resumed'} '
+        'at=${audioSeconds.toStringAsFixed(2)}s');
+  }
+
+  @override
+  Future<void> pause() => _recorder.pause();
+
+  @override
+  Future<void> resume() => _recorder.resume();
 
   void _reset(sherpa.OnlineRecognizer recognizer) {
     _committed = '';
@@ -167,6 +191,9 @@ class SherpaTranscriber implements Transcriber {
 
   @override
   Future<void> stop() async {
+    await _stateSub?.cancel();
+    _stateSub = null;
+    paused.value = false;
     await _audioSub?.cancel();
     _audioSub = null;
     await _recorder.stop();
@@ -207,16 +234,21 @@ class SherpaTranscriber implements Transcriber {
       _decodes++;
     }
     _show(recognizer.getResult(stream));
-    if (recognizer.isEndpoint(stream)) {
-      _commitPartial();
-      recognizer.reset(stream);
-      _segmentStartMs = _decodes * ModelConfig.asrChunkShiftMs;
-      final receivedMs = (audioSeconds * 1000).round();
-      DiagLog.line('FNASR segment decodes=$_decodes '
-          'startMs=$_segmentStartMs receivedMs=$receivedMs '
-          'tailMs=${receivedMs - _segmentStartMs}');
-    }
+    if (recognizer.isEndpoint(stream)) _endSegment();
     _emit();
+  }
+
+  void _endSegment() {
+    final recognizer = _recognizer;
+    final stream = _stream;
+    if (recognizer == null || stream == null) return;
+    _commitPartial();
+    recognizer.reset(stream);
+    _segmentStartMs = _decodes * ModelConfig.asrChunkShiftMs;
+    final receivedMs = (audioSeconds * 1000).round();
+    DiagLog.line('FNASR segment decodes=$_decodes '
+        'startMs=$_segmentStartMs receivedMs=$receivedMs '
+        'tailMs=${receivedMs - _segmentStartMs}');
   }
 
   void _show(sherpa.OnlineRecognizerResult result) {
@@ -248,11 +280,13 @@ class SherpaTranscriber implements Transcriber {
 
   @override
   void dispose() {
+    _stateSub?.cancel();
     _audioSub?.cancel();
     _recorder.dispose();
     _stream?.free();
     _recognizer?.free();
     transcript.dispose();
     listening.dispose();
+    paused.dispose();
   }
 }

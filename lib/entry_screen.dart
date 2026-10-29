@@ -16,6 +16,7 @@ import 'judge_model.dart';
 import 'lab.dart';
 import 'model_config.dart';
 import 'diag_log.dart';
+import 'recording_control.dart';
 import 'sherpa_transcriber.dart';
 import 'transcriber.dart';
 import 'wav.dart';
@@ -34,6 +35,8 @@ class _EntryScreenState extends State<EntryScreen> {
   final JudgeModel _model = JudgeModel();
   late final CoverageEngine _engine = buildEngine(_model);
   final ChecklistStore _store = ChecklistStore();
+  late final RecordingControl _control =
+      RecordingControl(onStopTapped: _onStopTapped);
 
   CoverageChecklist? _checklist;
   final Map<ChecklistItem, TextEditingController> _labelControllers = {};
@@ -68,6 +71,7 @@ class _EntryScreenState extends State<EntryScreen> {
   void initState() {
     super.initState();
     _asr.transcript.addListener(_onTranscript);
+    _asr.paused.addListener(_onPausedChanged);
     _asr.onSentence = _rememberSentence;
     _asr.onFirstMicAudio = _zeroClockAtMic;
     _load();
@@ -79,6 +83,9 @@ class _EntryScreenState extends State<EntryScreen> {
     _asr.onSentence = null;
     _asr.onFirstMicAudio = null;
     _asr.transcript.removeListener(_onTranscript);
+    _asr.paused.removeListener(_onPausedChanged);
+    _control.hide();
+    _control.dispose();
     _asr.dispose();
     _model.dispose();
     for (final c in _labelControllers.values) {
@@ -156,6 +163,7 @@ class _EntryScreenState extends State<EntryScreen> {
         });
         return;
       }
+      if (Platform.isAndroid) await Permission.notification.request();
       if (!await _asr.init(onDownload: _onDownload)) {
         setState(() {
           _phase = _Phase.idle;
@@ -217,6 +225,7 @@ class _EntryScreenState extends State<EntryScreen> {
     _clock
       ..reset()
       ..start();
+    await _control.show(paused: false, elapsed: Duration.zero);
     await _asr.start();
     _judgeTimer?.cancel();
     _judgeTimer = Timer.periodic(_judgeInterval, (_) => _tick());
@@ -232,10 +241,28 @@ class _EntryScreenState extends State<EntryScreen> {
 
   int get _nowMs => _clock.elapsedMilliseconds + _clockLeadMs;
 
+  void _onStopTapped() {
+    if (_phase == _Phase.recording && _judgeTimer != null) _stop();
+  }
+
+  void _onPausedChanged() {
+    if (_phase != _Phase.recording) return;
+    final paused = _asr.paused.value;
+    _control.show(
+      paused: paused,
+      elapsed: Duration(milliseconds: (_asr.audioSeconds * 1000).round()),
+    );
+    if (!mounted) return;
+    setState(() => _status = paused
+        ? 'Paused for a call. Picks up the same note when it ends.'
+        : 'Listening. Talk through the visit.');
+  }
+
   Future<void> _stop() async {
     _judgeTimer?.cancel();
     _judgeTimer = null;
     await _asr.stop();
+    await _control.hide();
     await _finishEntry();
     final checklist = _checklist;
     await _saveRecording();

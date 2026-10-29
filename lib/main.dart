@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
 
+import 'cloud_backup.dart';
 import 'design_tokens.dart';
 import 'diag_log.dart';
 import 'entry_archive.dart';
@@ -11,6 +12,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await DiagLog.init();
   await _importLastEntry();
+  await _applyCloudBackup();
   await FlutterEdgeAi.initialize(
     inferenceEngines: const [LiteRtLmEngine()],
   );
@@ -24,6 +26,14 @@ Future<void> _importLastEntry() async {
     DiagLog.line('FNIMPORT ${result.outcome.name} note=${result.noteId}');
   } catch (e) {
     DiagLog.line('FNIMPORT failed: $e');
+  }
+}
+
+Future<void> _applyCloudBackup() async {
+  try {
+    await CloudBackup.apply();
+  } catch (e) {
+    DiagLog.line('FNBACKUP apply failed: $e');
   }
 }
 
