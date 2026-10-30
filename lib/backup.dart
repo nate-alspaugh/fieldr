@@ -1,0 +1,604 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:sqflite/sqflite.dart';
+
+import 'backup_tar.dart';
+import 'entry_archive.dart';
+
+class BackupBroken implements Exception {
+  const BackupBroken(this.reason);
+
+  final String reason;
+
+  @override
+  String toString() => 'BackupBroken: $reason';
+}
+
+class BackedUpFile {
+  const BackedUpFile(this.path, this.bytes, this.sha256);
+
+  final String path;
+  final int bytes;
+  final String sha256;
+
+  Map<String, Object> toJson() =>
+      {'path': path, 'bytes': bytes, 'sha256': sha256};
+}
+
+class BackupSummary {
+  const BackupSummary({
+    required this.file,
+    required this.bytes,
+    required this.sha256,
+    required this.notes,
+    required this.files,
+  });
+
+  final File file;
+  final int bytes;
+  final String sha256;
+  final int notes;
+  final List<BackedUpFile> files;
+}
+
+class RestoreReport {
+  int added = 0;
+  int alreadyHere = 0;
+  int keptBoth = 0;
+  int filesChecked = 0;
+  int listsAdded = 0;
+  int tasksAdded = 0;
+
+  @override
+  String toString() => 'added=$added alreadyHere=$alreadyHere '
+      'keptBoth=$keptBoth filesChecked=$filesChecked '
+      'listsAdded=$listsAdded tasksAdded=$tasksAdded';
+}
+
+class BackupFormat {
+  BackupFormat._();
+
+  static const String manifest = 'fieldr-backup.json';
+  static const String database = 'database.sqlite';
+  static const String format = 'fieldr-backup';
+  static const int version = 1;
+
+  static final RegExp _notePath = RegExp(r'^notes/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)$');
+
+  static (String, String)? notePath(String path) {
+    final m = _notePath.firstMatch(path);
+    if (m == null || m[1]!.startsWith('.') || m[2]!.startsWith('.')) {
+      return null;
+    }
+    return (m[1]!, m[2]!);
+  }
+
+  static String fileName(DateTime at) =>
+      'fieldr-backup-${at.year}-${_two(at.month)}-${_two(at.day)}-'
+      '${_two(at.hour)}${_two(at.minute)}.tar';
+
+  static String _two(int n) => n.toString().padLeft(2, '0');
+}
+
+class BackupMaker {
+  BackupMaker._();
+
+  static Future<BackupSummary> write(
+    EntryArchive archive, {
+    required File out,
+    required Directory scratch,
+    DateTime? at,
+    void Function(double)? onProgress,
+  }) async {
+    final when = at ?? DateTime.now();
+    final snapshot = File(
+      '${scratch.path}/fieldr-snapshot-${when.microsecondsSinceEpoch}.sqlite',
+    );
+    if (snapshot.existsSync()) snapshot.deleteSync();
+    await archive.database.execute(
+      "VACUUM INTO '${snapshot.path.replaceAll("'", "''")}'",
+    );
+    final expected = {
+      for (final row in await archive.database.query('note_files'))
+        'notes/${row['note_id']}/${row['name']}': (
+          row['bytes']! as int,
+          row['sha256']! as String,
+        ),
+    };
+    final noteCount = Sqflite.firstIntValue(
+          await archive.database.rawQuery('SELECT COUNT(*) FROM notes'),
+        ) ??
+        0;
+    final writer = TarWriter.create(out);
+    final files = <BackedUpFile>[];
+    try {
+      final dbHash = await writer.addFile(BackupFormat.database, snapshot);
+      files.add(
+        BackedUpFile(BackupFormat.database, snapshot.lengthSync(), dbHash),
+      );
+      final noteFiles = _noteFiles(archive.root);
+      final total = noteFiles.fold<int>(0, (a, f) => a + f.$2.lengthSync());
+      var done = 0;
+      for (final (path, file) in noteFiles) {
+        final hash = await writer.addFile(path, file);
+        final bytes = file.lengthSync();
+        done += bytes;
+        onProgress?.call(total == 0 ? 1 : done / total);
+        final want = expected[path];
+        if (want != null && (want.$1 != bytes || want.$2 != hash)) {
+          throw BackupBroken('$path does not match its saved size and hash');
+        }
+        files.add(BackedUpFile(path, bytes, hash));
+      }
+      final have = {for (final f in files) f.path};
+      final missing = expected.keys.where((p) => !have.contains(p)).toList();
+      if (missing.isNotEmpty) {
+        throw BackupBroken('missing on this phone: ${missing.join(', ')}');
+      }
+      writer.addBytes(
+        BackupFormat.manifest,
+        utf8.encode(jsonEncode({
+          'format': BackupFormat.format,
+          'version': BackupFormat.version,
+          'createdAt': when.toUtc().toIso8601String(),
+          'notes': noteCount,
+          'files': [for (final f in files) f.toJson()],
+        })),
+      );
+      final whole = await writer.close();
+      return BackupSummary(
+        file: out,
+        bytes: whole.bytes,
+        sha256: whole.sha256,
+        notes: noteCount,
+        files: files,
+      );
+    } catch (_) {
+      await writer.close().catchError((_) => (bytes: 0, sha256: ''));
+      if (out.existsSync()) out.deleteSync();
+      rethrow;
+    } finally {
+      if (snapshot.existsSync()) snapshot.deleteSync();
+    }
+  }
+
+  static List<(String, File)> _noteFiles(Directory root) {
+    final notes = Directory('${root.path}/notes');
+    if (!notes.existsSync()) return const [];
+    final out = <(String, File)>[];
+    for (final entry in notes.listSync(recursive: true, followLinks: false)) {
+      if (entry is! File) continue;
+      final rel = entry.path.substring(root.path.length + 1);
+      if (BackupFormat.notePath(rel) == null) continue;
+      if (rel.endsWith('.part')) continue;
+      out.add((rel, entry));
+    }
+    out.sort((a, b) => a.$1.compareTo(b.$1));
+    return out;
+  }
+}
+
+class _Staged {
+  _Staged(this.database, this.files);
+
+  final File database;
+  final Map<String, BackedUpFile> files;
+}
+
+class Restorer {
+  Restorer._();
+
+  static Future<RestoreReport> restore(
+    File backup,
+    EntryArchive archive, {
+    required Directory scratch,
+    void Function(double)? onProgress,
+  }) async {
+    final staged = await _stage(
+      backup,
+      scratch,
+      (f) => onProgress?.call(f / 2),
+    );
+    try {
+      final source = await archive.factory.openDatabase(
+        staged.database.path,
+        options: OpenDatabaseOptions(readOnly: true, singleInstance: false),
+      );
+      try {
+        return await _merge(
+          backup,
+          source,
+          staged,
+          archive,
+          (f) => onProgress?.call(0.5 + f / 2),
+        );
+      } finally {
+        await source.close();
+      }
+    } finally {
+      if (staged.database.existsSync()) staged.database.deleteSync();
+    }
+  }
+
+  static Future<_Staged> _stage(
+    File backup,
+    Directory scratch,
+    void Function(double) onProgress,
+  ) async {
+    final database = File(
+      '${scratch.path}/fieldr-restore-${DateTime.now().microsecondsSinceEpoch}.sqlite',
+    );
+    final seen = <String, BackedUpFile>{};
+    List<int>? manifest;
+    try {
+      await TarReader.read(backup, (entry, body) async {
+        if (seen.containsKey(entry.path) ||
+            entry.path == BackupFormat.manifest && manifest != null) {
+          throw BackupBroken('${entry.path} is in the file twice');
+        }
+        if (entry.path == BackupFormat.manifest) {
+          manifest = [await for (final c in body) ...c];
+          return;
+        }
+        if (entry.path != BackupFormat.database &&
+            BackupFormat.notePath(entry.path) == null) {
+          throw BackupBroken('unexpected file ${entry.path}');
+        }
+        final hash = HashingSink();
+        final sink = entry.path == BackupFormat.database
+            ? database.openWrite()
+            : null;
+        await for (final chunk in body) {
+          hash.add(chunk);
+          sink?.add(chunk);
+        }
+        await sink?.close();
+        seen[entry.path] = BackedUpFile(entry.path, hash.bytes, hash.close());
+      }, onProgress: onProgress);
+    } on TarBroken catch (e) {
+      throw BackupBroken(e.reason);
+    }
+    if (manifest == null) throw const BackupBroken('this is not a fieldr backup');
+    final Map<String, dynamic> json;
+    try {
+      json = jsonDecode(utf8.decode(manifest!)) as Map<String, dynamic>;
+    } on FormatException {
+      throw const BackupBroken('the backup list is unreadable');
+    }
+    if (json['format'] != BackupFormat.format) {
+      throw const BackupBroken('this is not a fieldr backup');
+    }
+    if ((json['version'] as int? ?? 0) > BackupFormat.version) {
+      throw const BackupBroken('this backup is from a newer fieldr');
+    }
+    final listed = {
+      for (final f in (json['files'] as List).cast<Map<String, dynamic>>())
+        f['path'] as String: BackedUpFile(
+          f['path'] as String,
+          f['bytes'] as int,
+          f['sha256'] as String,
+        ),
+    };
+    for (final want in listed.values) {
+      final got = seen[want.path];
+      if (got == null) throw BackupBroken('${want.path} is missing');
+      if (got.bytes != want.bytes || got.sha256 != want.sha256) {
+        throw BackupBroken('${want.path} does not match its size and hash');
+      }
+    }
+    final extra = seen.keys.where((p) => !listed.containsKey(p));
+    if (extra.isNotEmpty) throw BackupBroken('unlisted file ${extra.first}');
+    if (!listed.containsKey(BackupFormat.database)) {
+      throw const BackupBroken('the backup has no database');
+    }
+    return _Staged(database, listed);
+  }
+
+  static Future<RestoreReport> _merge(
+    File backup,
+    Database source,
+    _Staged staged,
+    EntryArchive archive,
+    void Function(double) onProgress,
+  ) async {
+    final report = RestoreReport();
+    final target = archive.database;
+    final sourceTables = await _tables(source);
+    final noteRows = sourceTables.contains('notes')
+        ? await source.query('notes', orderBy: 'created_at')
+        : const <Map<String, Object?>>[];
+    final fileRows = sourceTables.contains('note_files')
+        ? await source.query('note_files')
+        : const <Map<String, Object?>>[];
+    final haveIds = {
+      for (final r in await target.query('notes', columns: ['id']))
+        r['id']! as String,
+    };
+    final haveAudio = {
+      for (final r in await target.query(
+        'note_files',
+        columns: ['sha256'],
+        where: 'name = ?',
+        whereArgs: [EntryArchive.audioFile],
+      ))
+        r['sha256']! as String,
+    };
+
+    final noteIds = <String, String>{};
+    for (final note in noteRows) {
+      final id = note['id']! as String;
+      final files = fileRows.where((f) => f['note_id'] == id).toList();
+      for (final f in files) {
+        final path = 'notes/$id/${f['name']}';
+        final listed = staged.files[path];
+        if (listed == null ||
+            listed.bytes != f['bytes'] ||
+            listed.sha256 != f['sha256']) {
+          throw BackupBroken('$path does not match the backup database');
+        }
+      }
+      final audio = files
+          .where((f) => f['name'] == EntryArchive.audioFile)
+          .map((f) => f['sha256']! as String)
+          .firstOrNull;
+      if (audio != null ? haveAudio.contains(audio) : haveIds.contains(id)) {
+        report.alreadyHere++;
+        continue;
+      }
+      var newId = id;
+      for (var k = 1;
+          haveIds.contains(newId) ||
+              noteIds.containsValue(newId) ||
+              Directory('${archive.root.path}/notes/$newId').existsSync();
+          k++) {
+        newId = '$id-restored-$k';
+      }
+      if (newId != id) report.keptBoth++;
+      noteIds[id] = newId;
+    }
+
+    if (noteIds.isNotEmpty) {
+      try {
+        await TarReader.read(backup, (entry, body) async {
+          final parts = BackupFormat.notePath(entry.path);
+          final newId = parts == null ? null : noteIds[parts.$1];
+          if (parts == null || newId == null) return;
+          await _copyOnce(
+            body,
+            archive.fileOf(newId, parts.$2),
+            staged.files[entry.path]!,
+          );
+          report.filesChecked++;
+        }, onProgress: onProgress);
+      } on TarBroken catch (e) {
+        throw BackupBroken(e.reason);
+      }
+    }
+
+    await target.transaction((txn) async {
+      final cols = <String, Set<String>>{};
+      Future<Set<String>> columns(String table) async => cols[table] ??= {
+            for (final r in await txn.rawQuery('PRAGMA table_info($table)'))
+              r['name']! as String,
+          };
+      Future<void> put(
+        String table,
+        Map<String, Object?> row, {
+        ConflictAlgorithm? conflict,
+      }) async {
+        final have = await columns(table);
+        await txn.insert(
+          table,
+          {
+            for (final e in row.entries)
+              if (have.contains(e.key)) e.key: e.value,
+          },
+          conflictAlgorithm: conflict,
+        );
+      }
+
+      Future<List<Map<String, Object?>>> rows(String table) async =>
+          sourceTables.contains(table) && (await columns(table)).isNotEmpty
+              ? [...await source.query(table)]
+              : const [];
+
+      for (final row in await rows('profile')) {
+        if ((row['key']! as String).startsWith('last_backup')) continue;
+        await put('profile', row, conflict: ConflictAlgorithm.ignore);
+      }
+
+      final topicIds = <String>{};
+      final topicsByList = <String, List<String>>{};
+      for (final r in await txn.query('topics', orderBy: 'position')) {
+        topicIds.add(r['id']! as String);
+        (topicsByList[r['list_id']! as String] ??= []).add(_topicKey(r));
+      }
+      final listIds = <String>{};
+      final listShapes = <String>{};
+      for (final r in await txn.query('lists')) {
+        final id = r['id']! as String;
+        listIds.add(id);
+        listShapes.add(_listKey(r, topicsByList[id] ?? const []));
+      }
+      var hasDefault = (Sqflite.firstIntValue(await txn.rawQuery(
+                'SELECT COUNT(*) FROM lists WHERE is_default = 1',
+              )) ??
+              0) >
+          0;
+      final topicRows = await rows('topics');
+      for (final list in (await rows('lists'))
+        ..sort((a, b) => (a['position']! as int).compareTo(b['position']! as int))) {
+        final id = list['id']! as String;
+        final shape = _listKey(list, [
+          for (final t in topicRows.where((t) => t['list_id'] == id).toList()
+            ..sort((a, b) =>
+                (a['position']! as int).compareTo(b['position']! as int)))
+            _topicKey(t),
+        ]);
+        if (listIds.contains(id) || listShapes.contains(shape)) continue;
+        listShapes.add(shape);
+        final isDefault = list['is_default'] == 1 && !hasDefault;
+        hasDefault = hasDefault || isDefault;
+        await put('lists', {
+          ...list,
+          'is_default': isDefault ? 1 : 0,
+          'position': listIds.length,
+        });
+        listIds.add(id);
+        report.listsAdded++;
+        for (final topic in topicRows.where((t) => t['list_id'] == id)) {
+          var topicId = topic['id']! as String;
+          while (topicIds.contains(topicId)) {
+            topicId = '$topicId-restored';
+          }
+          topicIds.add(topicId);
+          await put('topics', {...topic, 'id': topicId});
+        }
+      }
+
+      final itemIds = {
+        for (final r in await txn.query('pulled_items', columns: ['id']))
+          r['id']! as String,
+      };
+      final noteMeta = await rows('note_meta');
+      final noteTopics = await rows('note_topics');
+      final items = await rows('pulled_items');
+      final edits = await rows('transcript_edits');
+      final undo = await rows('undo_log');
+      final imports = await rows('imports');
+      for (final note in noteRows) {
+        final id = note['id']! as String;
+        final newId = noteIds[id];
+        if (newId == null) continue;
+        Map<String, Object?> moved(Map<String, Object?> r) =>
+            {...r, 'note_id': newId};
+        await put('notes', {...note, 'id': newId});
+        for (final f in fileRows.where((f) => f['note_id'] == id)) {
+          await put('note_files', moved(f));
+        }
+        for (final r in noteMeta.where((r) => r['note_id'] == id)) {
+          await put('note_meta', moved(r));
+        }
+        for (final r in noteTopics.where((r) => r['note_id'] == id)) {
+          await put('note_topics', moved(r));
+        }
+        for (final r in items.where((r) => r['note_id'] == id)) {
+          var itemId = r['id']! as String;
+          while (itemIds.contains(itemId)) {
+            itemId = '$itemId-restored';
+          }
+          itemIds.add(itemId);
+          await put('pulled_items', {...moved(r), 'id': itemId});
+        }
+        for (final r in edits.where((r) => r['note_id'] == id)) {
+          await put('transcript_edits', moved(r));
+        }
+        for (final r in undo.where((r) => r['note_id'] == id)) {
+          await put('undo_log', moved(r)..remove('id'));
+        }
+        for (final r in imports.where((r) => r['note_id'] == id)) {
+          await put('imports', moved(r), conflict: ConflictAlgorithm.ignore);
+        }
+        report.added++;
+      }
+
+      final people = await txn.query('people');
+      String who(Map<String, Object?> p) =>
+          '${(p['name'] as String? ?? '').trim().toLowerCase()}|'
+          '${(p['company'] as String? ?? '').trim().toLowerCase()}';
+      final personIds = {for (final p in people) who(p): p['id']! as int};
+      final personMap = <int, int>{};
+      Future<int?> person(Object? oldId) async {
+        if (oldId is! int) return null;
+        if (personMap.containsKey(oldId)) return personMap[oldId];
+        final row = (await rows('people')).where((p) => p['id'] == oldId).firstOrNull;
+        if (row == null) return null;
+        final key = who(row);
+        final id = personIds[key] ??
+            await txn.insert('people', {
+              for (final e in row.entries)
+                if (e.key != 'id' && (await columns('people')).contains(e.key))
+                  e.key: e.value,
+            });
+        personIds[key] = id;
+        return personMap[oldId] = id;
+      }
+
+      final sources = await rows('task_sources');
+      final existingTasks = await txn.query('tasks');
+      String taskKey(Map<String, Object?> t) =>
+          '${t['kind']}|${t['what']}|${t['day']}|${t['created_at']}';
+      final taskKeys = {for (final t in existingTasks) taskKey(t)};
+      for (final task in await rows('tasks')) {
+        final own = sources.where((s) => s['task_id'] == task['id']).toList();
+        final fromAdded = own.isNotEmpty &&
+            own.every((s) => noteIds.containsKey(s['note_id']));
+        final handMade = own.isEmpty && !taskKeys.contains(taskKey(task));
+        if (!fromAdded && !handMade) continue;
+        final row = {...task}..remove('id');
+        row['person_id'] = await person(task['person_id']);
+        final have = await columns('tasks');
+        final newTask = await txn.insert('tasks', {
+          for (final e in row.entries)
+            if (have.contains(e.key)) e.key: e.value,
+        });
+        taskKeys.add(taskKey(task));
+        for (final s in own) {
+          await put('task_sources', {
+            ...s,
+            'task_id': newTask,
+            'note_id': noteIds[s['note_id']],
+          });
+        }
+        report.tasksAdded++;
+      }
+    });
+    return report;
+  }
+
+  static Future<void> _copyOnce(
+    Stream<List<int>> body,
+    File target,
+    BackedUpFile want,
+  ) async {
+    if (target.existsSync()) throw WriteOnceViolation(target.path);
+    target.parent.createSync(recursive: true);
+    final part = File('${target.path}.part');
+    if (part.existsSync()) throw WriteOnceViolation(part.path);
+    final sink = part.openWrite();
+    final hash = HashingSink();
+    await for (final chunk in body) {
+      hash.add(chunk);
+      sink.add(chunk);
+    }
+    await sink.flush();
+    await sink.close();
+    final wrote = hash.close();
+    if (hash.bytes != want.bytes || wrote != want.sha256) {
+      throw BackupBroken('${want.path} changed while it was restored');
+    }
+    if (target.existsSync()) throw WriteOnceViolation(target.path);
+    await part.rename(target.path);
+    final onDisk = await sha256OfFile(target);
+    if (target.lengthSync() != want.bytes || onDisk != want.sha256) {
+      throw BackupBroken('${want.path} does not match after it was restored');
+    }
+  }
+
+  static String _topicKey(Map<String, Object?> t) =>
+      jsonEncode([t['name'], t['meaning']]);
+
+  static String _listKey(Map<String, Object?> list, List<String> topics) =>
+      jsonEncode([
+        (list['name']! as String).trim().toLowerCase(),
+        ...topics,
+      ]);
+
+  static Future<Set<String>> _tables(Database db) async => {
+        for (final r in await db.rawQuery(
+          "SELECT name FROM sqlite_master WHERE type = 'table'",
+        ))
+          r['name']! as String,
+      };
+}

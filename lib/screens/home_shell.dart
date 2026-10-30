@@ -132,9 +132,11 @@ class _LaterTab extends StatelessWidget {
     required this.heading,
     required this.body,
     required this.onRecord,
+    this.trailing,
   });
 
   final String title;
+  final Widget? trailing;
   final IconData icon;
   final String heading;
   final String body;
@@ -147,7 +149,12 @@ class _LaterTab extends StatelessWidget {
       child: ListView(
         padding: EdgeInsets.fromLTRB(t.gutter, t.s32, t.gutter, 120),
         children: [
-          Text(title, style: t.display),
+          Row(
+            children: [
+              Expanded(child: Text(title, style: t.display)),
+              ?trailing,
+            ],
+          ),
           SizedBox(height: t.s24),
           EmptyState(
             icon: icon,
