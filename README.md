@@ -129,7 +129,7 @@ lib/
 │                               task pages, Visit Prep, Morning Brief, End of Day,
 │                               New Note, Recording, Summary, transcript, Entries,
 │                               lists, topic by voice, Directory, sync and CSV
-│                               import, client and contact
+│                               import, client and contact, backup and restore
 ├── widgets/parts.dart          the design's shared parts (rows, buttons, sheets)
 ├── app_services.dart           what every screen reads (store, speech, engine, player)
 ├── profile.dart                name, sign-off, work domain, start, work hours
@@ -137,6 +137,10 @@ lib/
 ├── recording_session.dart      one note being recorded: checks, pause, calls, save
 ├── recording_control.dart      the lock-screen and notification Stop control
 ├── cloud_backup.dart           keeps notes out of phone cloud backups
+├── backups.dart                Back up to Files and Restore: saving to and picking from Files
+├── backup.dart                 makes the backup file and checks every file in it;
+│                               restore adds only what is missing
+├── backup_tar.dart             reads and writes the backup's tar file
 ├── note_book.dart              lists, topics, note details, edits, undo log (database)
 ├── note_book_schema.dart       the step 3 tables
 ├── note_models.dart            lists, topics, pulled items, topic results, lines
@@ -237,6 +241,16 @@ Every recording is kept as its own note. Nothing is overwritten.
 - Visits the app puts in the phone's calendar are linked by event id. Only those
   events are read back: a move there moves the visit, a delete there takes the
   visit off Your Day (with Undo). Events the app did not make are never touched.
+  A visit with no link yet takes an event the app made ("Added by fieldr" in its
+  notes) with the same title and start, such as one from before a restore, instead of
+  adding a second one.
+- Back up to Files (Settings) puts every note file and the database in one `.tar`
+  file, with each file's size and SHA-256. Restore from a backup checks them all,
+  then adds only notes not already here (matched by their audio's hash). It never
+  replaces or removes a file. A note whose id is already taken comes in as
+  `<note-id>-restored-<n>`. It brings back lists, the Directory, tasks, facts and tips,
+  but not the chosen calendar, visit-to-event links or seen briefs, which belong to
+  the old phone.
 - On start, an old `last-entry.wav` (and `last-entry.json`) is **copied** into a note
   named "Imported recording", then checked by size and hash. The originals stay
   where they are. The same file is never imported twice.
