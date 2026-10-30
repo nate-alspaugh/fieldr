@@ -9,6 +9,10 @@ class TaskStore {
 
   final Database _db;
 
+  static const String _onlyFrom =
+      'SELECT task_id FROM task_sources WHERE note_id = ? '
+      'EXCEPT SELECT task_id FROM task_sources WHERE note_id != ?';
+
   static Future<void> createTables(DatabaseExecutor db) async {
     await db.execute('CREATE TABLE people ('
         'id INTEGER PRIMARY KEY AUTOINCREMENT, '
@@ -79,15 +83,18 @@ class TaskStore {
   Future<List<PulledTask>> openTasks({
     required DateTime today,
     required DateTime now,
+    String? exceptNote,
     int limit = 16,
   }) async {
     final startOfToday = DateTime(today.year, today.month, today.day);
     final rows = await _db.query(
       'tasks',
-      where: "status = 'open' AND (day = ? OR created_at >= ?)",
+      where: "status = 'open' AND (day = ? OR created_at >= ?)"
+          '${exceptNote == null ? '' : ' AND id NOT IN ($_onlyFrom)'}',
       whereArgs: [
         TaskCalendar.iso(today),
         startOfToday.millisecondsSinceEpoch,
+        if (exceptNote != null) ...[exceptNote, exceptNote],
       ],
       orderBy: 'created_at DESC, id DESC',
       limit: limit,
@@ -140,6 +147,16 @@ class TaskStore {
 
   Future<void> saveNote(String noteId, List<PulledTask> pulled) async {
     await _db.transaction((txn) async {
+      final kept = {for (final task in pulled) task.id};
+      final stale = [
+        for (final row in await txn.rawQuery(_onlyFrom, [noteId, noteId]))
+          if (!kept.contains(row['task_id'])) row['task_id']! as int,
+      ];
+      await txn.delete('task_sources',
+          where: 'note_id = ?', whereArgs: [noteId]);
+      for (final id in stale) {
+        await txn.delete('tasks', where: 'id = ?', whereArgs: [id]);
+      }
       for (final task in pulled) {
         final id = task.id ??= await txn.insert('tasks', {
           'kind': task.kind.name,
@@ -158,7 +175,7 @@ class TaskStore {
           'created_at': task.createdAt.millisecondsSinceEpoch,
         });
         for (final source in task.sources) {
-          if (source.noteId != null && source.noteId != noteId) continue;
+          if (source.noteId != null) continue;
           await txn.insert(
             'task_sources',
             {

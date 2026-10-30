@@ -213,16 +213,18 @@ class _EntryScreenState extends State<EntryScreen> {
 
   Future<void> _beginWatching(
     CoverageChecklist checklist, {
-    DateTime? noteDay,
+    Note? replaying,
   }) async {
     final sw = Stopwatch()..start();
     await _engine.begin(checklist.items);
-    _calendar = TaskCalendar(noteDay ?? DateTime.now());
+    _calendar = TaskCalendar(replaying?.createdAt ?? DateTime.now());
     try {
       final archive = await EntryArchive.forApp();
       _directory = await archive.tasks.people();
-      _book = await archive.tasks
-          .openTasks(today: _calendar.today, now: DateTime.now());
+      _book = await archive.tasks.openTasks(
+          today: _calendar.today,
+          now: DateTime.now(),
+          exceptNote: replaying?.id);
       _recentPeople = await archive.tasks.recentPeople();
     } catch (e) {
       DiagLog.line('FNTASK book failed: $e');
@@ -283,7 +285,10 @@ class _EntryScreenState extends State<EntryScreen> {
     final checklist = _checklist;
     if (noteId != null) await _saveTasks(noteId);
     if (!mounted) return;
-    setState(() => _phase = _Phase.ready);
+    setState(() {
+      _finalising = false;
+      _phase = _Phase.ready;
+    });
     DiagLog.line('=== ENTRY END judged=$_judged '
         'covered=${checklist?.coveredCount} ===');
   }
@@ -311,7 +316,6 @@ class _EntryScreenState extends State<EntryScreen> {
   }
 
   Future<void> _saveTasks(String noteId) async {
-    if (_pulled.count == 0) return;
     try {
       final archive = await EntryArchive.forApp();
       await archive.tasks.saveNote(noteId, _pulled.tasks);
@@ -351,7 +355,6 @@ class _EntryScreenState extends State<EntryScreen> {
       for (final item in checklist.items) {
         item.confirmed = true;
       }
-      _finalising = false;
       _status = checklist.missed.isEmpty
           ? 'Everything covered.'
           : 'Still missing: '
@@ -601,7 +604,7 @@ class _EntryScreenState extends State<EntryScreen> {
     DiagLog.line('=== REPLAY START audio=${seconds.toStringAsFixed(1)}s '
         'engine=${_engine.name} '
         'note=${note.id} sha256=${note.audioSha256} ===');
-    await _beginWatching(checklist, noteDay: note.createdAt);
+    await _beginWatching(checklist, replaying: note);
     _clock
       ..reset()
       ..start();
@@ -614,7 +617,10 @@ class _EntryScreenState extends State<EntryScreen> {
     await _finishEntry();
     await _saveTasks(note.id);
     if (!mounted) return;
-    setState(() => _replaying = false);
+    setState(() {
+      _finalising = false;
+      _replaying = false;
+    });
     DiagLog.line('=== REPLAY END judged=$_judged '
         'covered=${checklist.coveredCount} ===');
   }

@@ -27,6 +27,18 @@ void main() {
     expect(timeline.lastWordSpokenAtMs('with rick next'), 9900);
   });
 
+  test('words said twice are timed by their latest mention', () {
+    final timeline = SpokenTimeline()
+      ..showPartial(['▁by', '▁fri', 'day'], [0.40, 0.72, 0.90],
+          segmentStartMs: 0)
+      ..commitPartial()
+      ..showPartial(['▁email', '▁her', '▁by', '▁fri', 'day'],
+          [0.20, 0.40, 0.60, 0.80, 0.96],
+          segmentStartMs: 9700);
+
+    expect(timeline.lastWordSpokenAtMs('by friday'), 10660);
+  });
+
   test('a revised partial replaces the old guess instead of piling up', () {
     final timeline = SpokenTimeline()
       ..showPartial(['▁rick', '▁over', '▁at', '▁spr'], [0.1, 0.4, 0.7, 0.9],

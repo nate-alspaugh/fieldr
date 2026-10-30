@@ -113,6 +113,82 @@ void main() {
     expect(result.hits.single.quote, 'something set up for next wednesday');
   });
 
+  group('votes on one sentence', () {
+    setUp(() {
+      for (final item in items) {
+        item.clear();
+      }
+    });
+
+    test('one stray yes cannot overturn the refusals as the sentence grows (tn08)',
+        () async {
+      const growing = [
+        'before and i forget',
+        'before and i forget i have to file my',
+        'before and i forget i have to file my mileage report by',
+        'before and i forget i have to file my mileage report by the end of the',
+        'before and i forget i have to file my mileage report by the end of the day',
+      ];
+      final votes = ['NONE', 'NONE', 'Next visit', 'NONE', 'Contact'];
+      var said = '';
+      final judge = FakeJudge((p) => isConfirm(p)
+          ? (votes.length > 1 ? votes.removeAt(0) : votes.single)
+          : 'Contact | $said');
+      final engine = RereadEngine(judge);
+      await engine.begin(items);
+
+      for (final s in growing) {
+        said = s;
+        expect((await engine.check(s, items)).hits, isEmpty, reason: s);
+      }
+      expect((await engine.check(growing.last, items)).hits, isEmpty,
+          reason: 'the Stop check');
+      expect(judge.asked.where(isConfirm), hasLength(5));
+    });
+
+    test('a later sentence gets its own vote and can prove that topic',
+        () async {
+      const later = 'met with rick over at springsteen trucking';
+      var quote = '';
+      final judge = FakeJudge((p) => isConfirm(p)
+          ? (p.contains('"$later"') ? 'Contact' : 'NONE')
+          : 'Contact | $quote');
+      final engine = RereadEngine(judge);
+      await engine.begin(items);
+
+      quote = 'before and i forget';
+      await engine.check(quote, items);
+      quote = 'before and i forget i have to file my mileage report';
+      await engine.check(quote, items);
+      quote = later;
+      final result = await engine.check(
+          'before and i forget i have to file my mileage report $later', items);
+
+      expect(result.hits.single.quote, later);
+      expect(judge.asked.where(isConfirm), hasLength(3));
+    });
+
+    test('one refusal before the proving words are said does not block them',
+        () async {
+      const proving = 'i am heading back next wednesday';
+      var quote = 'heading back';
+      final judge = FakeJudge((p) => isConfirm(p)
+          ? (p.contains('"$proving"') ? 'Next visit' : 'NONE')
+          : 'Next visit | $quote');
+      final engine = RereadEngine(judge);
+      await engine.begin(items);
+
+      expect((await engine.check('it was a good talk and i am heading back',
+              items))
+          .hits, isEmpty);
+      quote = proving;
+      final result =
+          await engine.check('it was a good talk and $proving', items);
+
+      expect(result.hits.single.quote, proving);
+    });
+  });
+
   group('task part', () {
     final calendar = TaskCalendar(DateTime(2026, 10, 29));
 
@@ -197,29 +273,56 @@ void main() {
     ]);
   });
 
-  test('a prompt that leaves too little reply room shrinks the cap to fit',
+  int estimateFor(String prompt) => (prompt.length / 3.5).ceil();
+
+  List<ChecklistItem> pending() => [
+        for (final i in items)
+          if (i.status != Coverage.covered) i,
+      ];
+
+  test('near the window the reply cap fits the measured size, not the estimate',
       () async {
-    final judge = FakeJudge((p) => 'NONE');
-    final engine = RereadEngine(judge, windowTokens: 2048);
-    await engine.begin(items);
-    final crowd = [
-      for (var i = 0; i < 80; i++)
-        Person(name: 'Person Number$i', company: 'Company Number$i'),
-    ];
-    await engine.check(
-      'word',
-      items,
-      tasks: TaskAsk(
-        calendar: TaskCalendar(DateTime(2026, 10, 29)),
-        people: crowd,
-        open: const [],
-        newPart: 'word',
-      ),
+    final ask = TaskAsk(
+      calendar: TaskCalendar(DateTime(2026, 10, 29)),
+      people: [
+        for (var i = 0; i < 80; i++)
+          Person(name: 'Person Number$i', company: 'Company Number$i'),
+      ],
+      open: const [],
+      newPart: 'word',
     );
-    final sized = (judge.asked.single.length / 3.5).ceil();
-    expect(sized + RereadEngine.taskReplyTokens, greaterThan(2048));
-    expect(judge.caps.first,
-        2048 - sized < 64 ? 64 : 2048 - sized);
+    final estimate = estimateFor(
+        RereadEngine(FakeJudge((_) => '')).promptFor('word', pending(), ask));
+    final window =
+        ((estimate + RereadEngine.taskReplyTokens) / 0.75).ceil();
+    final judge = FakeJudge((p) => 'NONE', tokens: (_) => window - 100);
+    final engine = RereadEngine(judge, windowTokens: window);
+    await engine.begin(items);
+
+    await engine.check('word', items, tasks: ask);
+
+    expect(judge.caps.last, 100);
+    expect(judge.calls, ['open', 'tokenize', 'close', 'open', 'ask', 'close']);
+  });
+
+  test('the summary switch follows the measured size when the estimate under-counts',
+      () async {
+    final long = List.filled(300, 'word').join(' ');
+    final estimate = estimateFor(
+        RereadEngine(FakeJudge((_) => '')).promptFor(long, pending()));
+    final window =
+        ((estimate + RereadEngine.topicReplyTokens) / 0.75).ceil();
+    final judge = FakeJudge(
+      (p) => p.contains('Write a short summary') ? 'rick, payment plans' : 'NONE',
+      tokens: (p) => p.length ~/ 2,
+    );
+    final engine = RereadEngine(judge, windowTokens: window);
+    await engine.begin(items);
+
+    await engine.check(long, items);
+
+    expect(engine.summary, isNotNull);
+    expect(judge.asked.last, contains('EARLIER IN THE NOTE'));
   });
 
   test('past 80% of the window the older part folds into a running summary',

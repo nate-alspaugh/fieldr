@@ -110,9 +110,6 @@ class TaskSource {
   final String? noteId;
   final String quote;
   final int? saidAtMs;
-
-  TaskSource inNote(String id) =>
-      TaskSource(noteId: noteId ?? id, quote: quote, saidAtMs: saidAtMs);
 }
 
 class PulledTask {
@@ -224,14 +221,10 @@ class TaskLines {
   static final RegExp _hasWords =
       RegExp(r'\|\s*words\s*:', caseSensitive: false);
 
-  static const List<String> _order = [
-    'words', 'kind', 'person', 'day', 'time', 'channel', 'what', 'why',
-  ];
-
-  static bool _positional(String line) => '|'.allMatches(line).length >= 6;
+  static bool _taskShaped(String line) => '|'.allMatches(line).length >= 6;
 
   static bool isTaskLine(String line) =>
-      _head.hasMatch(line) || _hasWords.hasMatch(line) || _positional(line);
+      _head.hasMatch(line) || _hasWords.hasMatch(line) || _taskShaped(line);
 
   static String _field(String s) {
     var f = s.trim();
@@ -246,20 +239,10 @@ class TaskLines {
 
   static Map<String, String> _parts(String rest) {
     final out = <String, String>{};
-    final parts = rest.split('|');
-    for (final part in parts) {
+    for (final part in rest.split('|')) {
       final m = _labelled.firstMatch(part);
       if (m == null) continue;
       out.putIfAbsent(m.group(1)!.toLowerCase(), () => _field(m.group(2)!));
-    }
-    if (out.isEmpty && parts.length >= _order.length - 1) {
-      final values = [
-        for (final p in parts) _field(p.replaceFirst(RegExp(r'^\s*:'), '')),
-      ];
-      if (values.first.isEmpty) values.removeAt(0);
-      for (var i = 0; i < _order.length && i < values.length; i++) {
-        out[_order[i]] = values[i];
-      }
     }
     return out;
   }
@@ -271,7 +254,7 @@ class TaskLines {
     final bad = <String>[];
     for (final row in raw.split('\n')) {
       final m = _head.firstMatch(row);
-      if (m == null && !_hasWords.hasMatch(row) && !_positional(row)) continue;
+      if (m == null && !_hasWords.hasMatch(row) && !_taskShaped(row)) continue;
       final head = m?.group(1)!.toUpperCase() ?? 'TASK';
       final f = _parts(m == null ? row : row.substring(m.end));
       final words = f['words'] ?? '';

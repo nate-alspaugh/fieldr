@@ -87,7 +87,7 @@ class SpokenTimeline {
     final needle = quote.toLowerCase().replaceAll(_notWordChar, '');
     if (needle.isEmpty) return null;
     final flat = '$_committedFlat$_partialFlat';
-    final at = flat.indexOf(needle);
+    final at = flat.lastIndexOf(needle);
     if (at < 0) return null;
     final last = at + needle.length - 1;
     return last < _committedMs.length
