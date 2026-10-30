@@ -9,6 +9,9 @@ import 'app_theme.dart';
 import 'diag_log.dart';
 import 'feed_transcriber.dart';
 import 'note_models.dart';
+import 'task_calendar.dart';
+import 'tasks.dart';
+import 'your_day.dart';
 import 'screens/recording_screen.dart';
 
 class DevAutoNotes {
@@ -36,6 +39,32 @@ class DevAutoNotes {
   ];
 
   static bool get enabled => clips.isNotEmpty;
+
+  static const bool wrongWeekday = bool.fromEnvironment('FN_WRONG_WEEKDAY');
+
+  static final RegExp _weekday =
+      RegExp(r'^(mon|tue|wed|thu|fri|sat|sun)[a-z]*', caseSensitive: false);
+
+  static TaskLine withWrongWeekday(TaskLine line) {
+    final m = _weekday.firstMatch(line.day.trim());
+    if (m == null) return line;
+    final i = TaskCalendar.weekdays
+        .indexWhere((w) => w.toLowerCase() == m.group(1)!.toLowerCase());
+    final wrong = TaskCalendar.weekdays[(i + 1) % 7];
+    final day = '$wrong${line.day.trim().substring(m.end)}';
+    DiagLog.line('FNDEVWRONGDAY from="${line.day}" to="$day"');
+    return TaskLine(
+      checkOnIt: line.checkOnIt,
+      kind: line.kind,
+      person: line.person,
+      day: day,
+      time: line.time,
+      channel: line.channel,
+      what: line.what,
+      why: line.why,
+      quote: line.quote,
+    );
+  }
 
   Future<void> run() async {
     final dir = (await AppPaths.files()).path;
@@ -76,12 +105,36 @@ class DevAutoNotes {
       DiagLog.line(
         '=== AUTO NOTE ${i + 1} note=$noteId summary=${written?.name} ===',
       );
+      await _logDays(clip, noteId);
       await Future<void>.delayed(const Duration(seconds: holdSeconds));
       navigator.currentState!.popUntil((r) => r.isFirst);
       await opened;
     }
     DiagLog.line('=== AUTO NOTES DONE count=${clips.length} ===');
     _exit(0);
+  }
+
+  Future<void> _logDays(String clip, String noteId) async {
+    final store = services.book.tasks;
+    final rows = await services.book.archive.database.query(
+      'task_sources',
+      columns: ['task_id'],
+      distinct: true,
+      where: 'note_id = ?',
+      whereArgs: [noteId],
+    );
+    for (final row in rows) {
+      final task = await store.task(row['task_id']! as int);
+      if (task == null) continue;
+      DiagLog.line(
+        'FNDAY clip=$clip id=${task.id} kind=${task.kind.name} '
+        'checkOnIt=${task.checkOnIt} who="${task.person ?? ''}" '
+        'what="${task.what}" day=${TaskCalendar.iso(task.day)} '
+        'time=${task.at ?? 'anytime'} bucket=${task.bucket.name} '
+        'checkThis=${task.checkThis} notes=${task.sources.length} '
+        'place="${DayPlan.place(task, services.now())}"',
+      );
+    }
   }
 
   Future<String> _newNote(Set<String> before) async {

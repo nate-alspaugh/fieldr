@@ -68,6 +68,9 @@ void main() {
       for (final tab in ['Today', 'Record', 'Directory', 'Entries']) {
         expect(find.text(tab), findsOneWidget);
       }
+      expect(find.text('Your day'), findsOneWidget);
+      await tester.tap(find.text('Record'));
+      await settle(tester);
       expect(find.text('New note'), findsOneWidget);
     });
 

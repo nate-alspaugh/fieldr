@@ -11,6 +11,7 @@ import 'note_models.dart';
 import 'spoken_timeline.dart';
 import 'task_store.dart';
 import 'tasks.dart';
+import 'your_day.dart';
 
 enum EntryFilter { all, visits, quick, openItems }
 
@@ -398,6 +399,70 @@ class NoteBook extends ChangeNotifier {
       }
     });
     notifyListeners();
+  }
+
+  TaskStore get tasks => archive.tasks;
+
+  Future<void> addTask(PulledTask task) async {
+    await tasks.add(task);
+    notifyListeners();
+  }
+
+  Future<void> tickTask(int taskId) async {
+    await tasks.markDone(taskId, DoneHow.tick);
+    notifyListeners();
+  }
+
+  Future<void> completeVisit(int taskId, String noteId) async {
+    await tasks.markDone(taskId, DoneHow.visitRecorded, noteId: noteId);
+    notifyListeners();
+  }
+
+  Future<void> reopenTask(int taskId) async {
+    await tasks.reopen(taskId);
+    notifyListeners();
+  }
+
+  Future<void> dismissTask(int taskId) async {
+    await TaskStore.setStatus(_db, taskId, TaskStatus.dismissed);
+    notifyListeners();
+  }
+
+  Future<void> moveTask(
+    int taskId,
+    DateTime day, {
+    required TimeBucket bucket,
+    required ClockTime? at,
+  }) async {
+    await tasks.moveTo(taskId, day, bucket: bucket, at: at);
+    notifyListeners();
+  }
+
+  Future<void> setTaskNotes(int taskId, String notes) async {
+    await tasks.setNotes(taskId, notes);
+    notifyListeners();
+  }
+
+  Future<Set<StartStep>> startSteps() async {
+    final latched = {
+      for (final name in (await _profile('started') ?? '').split(','))
+        if (name.isNotEmpty) StartStep.values.byName(name),
+    };
+    Future<bool> any(String sql) async =>
+        (await _db.rawQuery('$sql LIMIT 1')).isNotEmpty;
+    final now = {
+      ...latched,
+      if (await any("SELECT 1 FROM tasks WHERE kind IN ('visit', 'call', 'message')"))
+        StartStep.added,
+      if (await any('SELECT 1 FROM tasks WHERE list_id IS NOT NULL'))
+        StartStep.points,
+      if (await any('SELECT 1 FROM note_topics WHERE covered = 1'))
+        StartStep.spoken,
+    };
+    if (now.length > latched.length) {
+      await _setProfile('started', [for (final s in now) s.name].join(','));
+    }
+    return now;
   }
 
   Future<List<Map<String, Object?>>> undoLog() =>

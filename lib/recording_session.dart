@@ -54,6 +54,7 @@ class RecordingSession extends ChangeNotifier {
     this.readPulled = noPulledItems,
     this.lockedClient,
     this.followUp,
+    this.completesTask,
     this.control,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now,
@@ -67,6 +68,7 @@ class RecordingSession extends ChangeNotifier {
   final PulledReader readPulled;
   final String? lockedClient;
   final FollowUpTarget? followUp;
+  final int? completesTask;
   final RecordingControl? control;
   final DateTime Function() _now;
 
@@ -309,6 +311,11 @@ class RecordingSession extends ChangeNotifier {
       ],
       pulled: [..._pulled, ...tasks],
     );
+    final visit = completesTask;
+    if (visit != null) {
+      await book.completeVisit(visit, noteId);
+      DiagLog.line('FNTASKDONE id=$visit how=visitRecorded note=$noteId');
+    }
     DiagLog.line(
       'FNARCH saved note=$noteId '
       'audio=${pcm.length + wavHeaderBytes}B checks=$_checks '

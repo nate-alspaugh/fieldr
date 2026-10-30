@@ -121,7 +121,7 @@ class EntryArchive {
     final db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 3,
+        version: 4,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, version) => _converge(db),
         onUpgrade: (db, from, to) => _converge(db),
@@ -142,6 +142,7 @@ class EntryArchive {
     if (!have.contains('profile')) NoteBookSchema.create(batch);
     await batch.commit(noResult: true);
     if (!have.contains('tasks')) await TaskStore.createTables(db);
+    await TaskStore.addColumns(db);
   }
 
   static void _notesAndFiles(Batch batch) {

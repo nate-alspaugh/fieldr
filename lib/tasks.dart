@@ -103,6 +103,8 @@ class ClockTime {
 
 enum TaskStatus { open, done, dismissed }
 
+enum DoneHow { tick, visitRecorded }
+
 @immutable
 class TaskSource {
   const TaskSource({this.noteId, required this.quote, this.saidAtMs});
@@ -132,6 +134,10 @@ class PulledTask {
     required this.why,
     this.checkThis = false,
     this.status = TaskStatus.open,
+    this.doneHow,
+    this.doneNote,
+    this.notes = '',
+    this.listId,
     required this.createdAt,
     required List<TaskSource> sources,
   }) : sources = List.of(sources);
@@ -151,10 +157,18 @@ class PulledTask {
   final String why;
   final bool checkThis;
   final TaskStatus status;
+  final DoneHow? doneHow;
+  final String? doneNote;
+  final String notes;
+  final String? listId;
   final DateTime createdAt;
   final List<TaskSource> sources;
 
   bool get anytime => at == null;
+
+  bool get done => status == TaskStatus.done;
+
+  bool get yours => sources.isEmpty;
 
   String get promptLine => '$ref ${checkOnIt ? 'Check on: ' : ''}'
       '${kind.label}${person == null ? '' : ' $person'}: $what, '

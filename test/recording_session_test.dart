@@ -290,6 +290,45 @@ void main() {
     );
   });
 
+  test('recording a visit from Your Day marks that visit done, a discard does not',
+      () async {
+    final visit = PulledTask(
+      ref: 'T0',
+      kind: TaskKind.visit,
+      checkOnIt: false,
+      person: 'Dana Whitfield',
+      day: DateTime.now(),
+      bucket: TimeBucket.none,
+      what: 'walk the yard',
+      why: '',
+      createdAt: DateTime.now(),
+      sources: const [],
+    );
+    await h.book.addTask(visit);
+    RecordingSession forVisit() => RecordingSession(
+          speech: h.speech,
+          engine: h.engine,
+          book: h.book,
+          list: list,
+          completesTask: visit.id,
+        );
+
+    final dropped = forVisit();
+    await dropped.start();
+    h.speech.say('met with rick');
+    await dropped.discard();
+    expect((await h.archive.tasks.task(visit.id!))!.status, TaskStatus.open);
+
+    final s = forVisit();
+    await s.start();
+    h.speech.say('met with rick over at springsteen trucking');
+    final noteId = (await s.finish())!;
+    final done = (await h.archive.tasks.task(visit.id!))!;
+    expect(done.status, TaskStatus.done);
+    expect(done.doneHow, DoneHow.visitRecorded);
+    expect(done.doneNote, noteId);
+  });
+
   test('the same sentence is asked for tasks only once', () async {
     final s = session(on: list);
     await s.start();

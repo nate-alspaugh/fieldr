@@ -1,3 +1,4 @@
+import 'dev_auto_notes.dart';
 import 'diag_log.dart';
 import 'note_models.dart';
 import 'people.dart';
@@ -98,7 +99,9 @@ class LiveTasks {
           '${said == null ? '' : ' saidAt=${said}ms afterSpeech=${landedAt - said}ms'}';
     }
 
-    for (final line in reply.lines) {
+    for (final said in reply.lines) {
+      final line =
+          DevAutoNotes.wrongWeekday ? DevAutoNotes.withWrongWeekday(said) : said;
       final task = TaskDesk.resolve(
         line: line,
         ask: ask,

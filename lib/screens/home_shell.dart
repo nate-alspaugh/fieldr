@@ -4,11 +4,12 @@ import '../design_tokens.dart';
 import '../widgets/parts.dart';
 import 'entries_screen.dart';
 import 'new_note_screen.dart';
+import 'your_day_screen.dart';
 
 enum HomeTab { today, record, directory, entries }
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, this.initial = HomeTab.record});
+  const HomeShell({super.key, this.initial = HomeTab.today});
 
   final HomeTab initial;
 
@@ -28,14 +29,7 @@ class _HomeShellState extends State<HomeShell> {
       body: IndexedStack(
         index: _tab.index,
         children: [
-          _LaterTab(
-            title: 'Today',
-            icon: Icons.calendar_today_outlined,
-            heading: 'Your day shows here',
-            body: 'Visits, calls and messages from your notes land on '
-                'the right day.',
-            onRecord: () => _go(HomeTab.record),
-          ),
+          const YourDayScreen(),
           NewNoteScreen(onEditLists: () => _go(HomeTab.entries)),
           _LaterTab(
             title: 'Directory',

@@ -33,7 +33,8 @@ Record shows "Getting ready… NN%" until they are in. After that, fully offline
 | `FN_LAB=true` | the dev screen, then feeds fixed transcripts to the engine |
 | `FN_MAC_REPLAYS=<n>` | the Mac replay run below |
 | `FN_FEED_WAV=<file>` | Record streams `<files>/<file>` (a copy of a saved clip) in place of the mic, for emulators whose mic hears nothing. Pause does nothing in this mode |
-| `FN_AUTO_NOTES=<a.wav,b.wav>` | skips setup, then records one note per listed clip copy in `<files>` on the default list through the real Recording and Summary screens, waits for the summary, and holds it `FN_AUTO_HOLD_SECONDS` (default 15). Quits after the last one on a Mac |
+| `FN_AUTO_NOTES=<a.wav,b.wav>` | skips setup, then records one note per listed clip copy in `<files>` on the default list through the real Recording and Summary screens, waits for the summary, and holds it `FN_AUTO_HOLD_SECONDS` (default 15). Logs the day and section each of the note's tasks landed on (`FNDAY`). Quits after the last one on a Mac |
+| `FN_WRONG_WEEKDAY=true` | with `FN_AUTO_NOTES`: shifts the weekday of every day the AI names by one, to show the app's weekday check flag it ("Check the day") |
 
 ## Mac test build (dev only, never shipped)
 
@@ -59,7 +60,8 @@ there first. The Mac build never downloads the AI model.
 ```
 lib/
 ├── main.dart                   startup: log, old-recording import, services, app
-├── screens/                    splash and setup, the 4 tabs, New Note, Recording,
+├── screens/                    splash and setup, the 4 tabs, Your Day, Add to Your
+│                               Day, Pick a Day, task pages, New Note, Recording,
 │                               Summary, transcript, Entries, lists, topic by voice
 ├── widgets/parts.dart          the design's shared parts (rows, buttons, sheets)
 ├── app_services.dart           what every screen reads (store, speech, engine, player)
@@ -84,6 +86,9 @@ lib/
 ├── task_calendar.dart          the calendar the AI picks days from, weekday check
 ├── people.dart                 people and the name shortlist
 ├── task_store.dart             tasks, their source notes and people in the database
+├── your_day.dart               a day's sections (Up next, Later, Anytime, Done,
+│                               Overdue), row wording, getting-started steps
+├── say_a_task.dart             "Hold and say it": one sentence through the task check
 ├── engine_choice.dart          which engine the app runs
 ├── judge_model.dart            loads Gemma 4 E2B on the device
 ├── lab.dart                    dev mode: feeds fixed transcripts (FN_LAB)
@@ -120,9 +125,10 @@ Every recording is kept as its own note. Nothing is overwritten.
 
 - `<files>` is the app's external files folder on Android (reachable with
   `adb pull`) and Application Support on iOS and macOS.
-- The database (`fieldr.db`, in Application Support, version 3) lists the notes and each file's
+- The database (`fieldr.db`, in Application Support, version 4) lists the notes and each file's
   size and SHA-256. It never holds audio. It also holds tasks, which note each task
-  was said in (with the exact words and when), and people.
+  was said in (with the exact words and when), and people. Each task has a day,
+  a time or Anytime, a status (open, done, dismissed), how it got done, and notes.
 - On start, an old `last-entry.wav` (and `last-entry.json`) is **copied** into a note
   named "Imported recording", then checked by size and hash. The originals stay
   where they are. The same file is never imported twice.
@@ -132,8 +138,9 @@ Every recording is kept as its own note. Nothing is overwritten.
 
 The capture loop works: streaming transcription, live coverage checkmarks with proof
 quotes, live tasks with proof quotes ("Pulled so far"), and an end-of-entry report of
-what got missed. Every recording is saved as a note, with its tasks. Search is not
-built yet.
+what got missed. Every recording is saved as a note, with its tasks. Tasks land on
+Your Day (the Today tab) on the day they were said for; the rep adds more by voice or
+by hand, ticks them done, and plans any day ahead. Search is not built yet.
 
 ## Licence
 

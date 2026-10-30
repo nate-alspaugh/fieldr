@@ -17,10 +17,12 @@ class RecordingScreen extends StatefulWidget {
     required this.list,
     this.lockedClient,
     this.finishAfter,
+    this.completesTask,
   });
 
   final TalkingPointList? list;
   final String? lockedClient;
+  final int? completesTask;
   final Future<void> Function()? finishAfter;
 
   @override
@@ -46,6 +48,7 @@ class _RecordingScreenState extends State<RecordingScreen> {
       writer: services.noteWriter,
       readPulled: services.readPulled,
       lockedClient: widget.lockedClient,
+      completesTask: widget.completesTask,
       control: _control,
       now: services.now,
     )..addListener(_onChange);
