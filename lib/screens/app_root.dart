@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../app_services.dart';
 import '../design_tokens.dart';
 import '../widgets/parts.dart';
+import 'brief_host.dart';
 import 'home_shell.dart';
 import 'setup_flow.dart';
 
@@ -52,7 +53,7 @@ class _AppRootState extends State<AppRoot> {
         _Stage.setup => SetupFlow(
             onDone: () => setState(() => _stage = _Stage.home),
           ),
-        _Stage.home => const HomeShell(),
+        _Stage.home => const BriefHost(child: HomeShell()),
       },
     );
   }

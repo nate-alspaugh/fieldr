@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'backups.dart';
+import 'brief_desk.dart';
 import 'calendar_sync.dart';
 import 'cloud_backup.dart';
 import 'coverage_engine.dart';
@@ -10,6 +11,7 @@ import 'model_readiness.dart';
 import 'note_book.dart';
 import 'note_playback.dart';
 import 'note_writers.dart';
+import 'remember_writers.dart';
 import 'task_drafts.dart';
 import 'transcriber.dart';
 import 'whereabouts.dart';
@@ -26,15 +28,19 @@ class AppServices {
     required this.topicWriter,
     this.readPulled = noPulledItems,
     DirectoryBook? directory,
+    this.facts,
+    this.tipWriter = const NoTipWriter(),
+    BriefDesk? briefs,
+    this.whereabouts = const NoWhereabouts(),
+    CalendarSync? calendar,
     this.files = const PlatformBackupFiles(),
     this.cloud = const PhoneCloudBackup(),
     this.drafts = const NoDraftWriter(),
     this.openUri = openOutside,
-    this.whereabouts = const NoWhereabouts(),
-    CalendarSync? calendar,
     DateTime Function()? now,
   })  : now = now ?? DateTime.now,
         directory = directory ?? DirectoryBook(book: book, now: now),
+        briefs = briefs ?? BriefDesk(book: book, whereabouts: whereabouts, now: now),
         calendar = calendar ??
             CalendarSync(book: book, phone: const NoPhoneCalendar(), now: now);
 
@@ -48,13 +54,18 @@ class AppServices {
   final TopicWriter topicWriter;
   final PulledReader readPulled;
   final DirectoryBook directory;
-  final BackupFiles files;
-  final CloudSwitch cloud;
+  final FactKeeper? facts;
+  final TipWriter tipWriter;
+  final BriefDesk briefs;
   final DraftWriter drafts;
   final OpenUri openUri;
   final Whereabouts whereabouts;
   final CalendarSync calendar;
   final DateTime Function() now;
+  final ValueNotifier<DateTime?> showDay = ValueNotifier(null);
+  final ValueNotifier<bool> recording = ValueNotifier(false);
+  final BackupFiles files;
+  final CloudSwitch cloud;
 
   late final Backups backups = Backups(book, files);
 }

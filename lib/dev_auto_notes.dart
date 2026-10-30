@@ -1,6 +1,8 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import 'app_paths.dart';
@@ -13,6 +15,8 @@ import 'task_calendar.dart';
 import 'tasks.dart';
 import 'your_day.dart';
 import 'screens/recording_screen.dart';
+import 'screens/visit_prep_screen.dart';
+import 'visit_prep.dart';
 import 'screens/task_page.dart';
 
 class DevAutoNotes {
@@ -46,6 +50,8 @@ class DevAutoNotes {
   static const String repName = String.fromEnvironment('FN_REP_NAME');
 
   static const bool wrongWeekday = bool.fromEnvironment('FN_WRONG_WEEKDAY');
+
+  static const bool prepAfter = bool.fromEnvironment('FN_AUTO_PREP');
 
   static final RegExp _weekday =
       RegExp(r'^(mon|tue|wed|thu|fri|sat|sun)[a-z]*', caseSensitive: false);
@@ -116,8 +122,90 @@ class DevAutoNotes {
       await opened;
       if (openPages) await _openPages(clip, noteId);
     }
+    if (prepAfter) await _prep(dir);
     DiagLog.line('=== AUTO NOTES DONE count=${clips.length} ===');
     _exit(0);
+  }
+
+  Future<void> _prep(String dir) async {
+    await services.facts?.wake();
+    final book = services.book;
+    final rows = await book.archive.database.query(
+      'tasks',
+      columns: ['id'],
+      where: "kind = 'visit' AND status = 'open'",
+      orderBy: 'id DESC',
+      limit: 1,
+    );
+    if (rows.isEmpty) {
+      DiagLog.line('FNPREP no open visit');
+      return;
+    }
+    final taskId = rows.single['id']! as int;
+    final opened = navigator.currentState!
+        .push(fieldrRoute<void>((_) => VisitPrepScreen(taskId: taskId)));
+    final until = DateTime.now().add(_writeTimeout);
+    VisitPrep? prep;
+    while (DateTime.now().isBefore(until)) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      prep = await VisitPrep.load(book, taskId, now: services.now());
+      if (prep == null || prep.business == null || prep.tipsFresh) break;
+    }
+    if (prep != null) {
+      final tips = prep.business?.id == null
+          ? null
+          : await book.archive.remembered.tipsFor(prep.business!.id!);
+      DiagLog.line('FNPREP task=$taskId client="${prep.name}" '
+          'notes=${prep.notes.length} last="${prep.last?.note.id}" '
+          'bullets=${prep.lastBullets} tasks=${prep.tasks.length} '
+          'facts=${prep.facts.length} tips=${tips?.tips.length ?? 0}');
+      for (final f in prep.facts) {
+        DiagLog.line('FNPREP fact note=${f.noteId} person=${f.personId} '
+            'business=${f.businessId} text="${f.text}" words="${f.quote}"');
+      }
+      for (final t in tips?.tips ?? const []) {
+        DiagLog.line('FNPREP tip ${t.kind.name} "${t.title}" "${t.detail}"');
+      }
+    }
+    await Future<void>.delayed(const Duration(seconds: 3));
+    await _shot('$dir/prep-shot.png');
+    final list = _scrollables(navigator.currentContext!).lastOrNull;
+    if (list != null) {
+      list.position.jumpTo(list.position.maxScrollExtent);
+      await Future<void>.delayed(const Duration(seconds: 2));
+      await _shot('$dir/prep-shot-end.png');
+    }
+    await Future<void>.delayed(const Duration(seconds: holdSeconds));
+    navigator.currentState!.popUntil((r) => r.isFirst);
+    await opened;
+  }
+
+  static List<ScrollableState> _scrollables(BuildContext context) {
+    final out = <ScrollableState>[];
+    void visit(Element e) {
+      if (e is StatefulElement && e.state is ScrollableState) {
+        out.add(e.state as ScrollableState);
+      }
+      e.visitChildren(visit);
+    }
+
+    (context as Element).visitChildren(visit);
+    return out;
+  }
+
+  Future<void> _shot(String path) async {
+    try {
+      final view = WidgetsBinding.instance.renderViews.first;
+      final layer = view.debugLayer! as OffsetLayer;
+      final image = await layer
+          .toImage(Offset.zero & view.flutterView.physicalSize)
+          .timeout(const Duration(seconds: 20));
+      final png = await image.toByteData(format: ui.ImageByteFormat.png);
+      await File(path).writeAsBytes(png!.buffer.asUint8List());
+      DiagLog.line('FNPREP shot=$path');
+    } catch (e) {
+      DiagLog.line('FNPREP shot failed: $e');
+    }
   }
 
   Future<void> _logDays(String clip, String noteId) async {

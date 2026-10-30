@@ -60,11 +60,15 @@ void main() {
       expect(find.text('Get started'), findsOneWidget);
     });
 
-    testWidgets('a set-up phone goes from splash to the four tabs', (tester) async {
+    testWidgets('a set-up phone goes from splash, through the first morning '
+        'open\'s brief, to the four tabs', (tester) async {
       await h.book.markSetupDone();
       await show(tester, const AppRoot(minSplash: Duration(milliseconds: 10)));
       await settle(tester);
       await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+      expect(find.text('Good morning.'), findsOneWidget);
+      await tester.tap(find.text('Get going'));
       await settle(tester);
       for (final tab in ['Today', 'Record', 'Directory', 'Entries']) {
         expect(find.text(tab), findsOneWidget);

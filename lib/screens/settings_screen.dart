@@ -8,6 +8,7 @@ import '../design_tokens.dart';
 import '../phone_contacts.dart';
 import '../widgets/parts.dart';
 import 'backup_actions.dart';
+import 'brief_screens.dart';
 import 'contact_sync.dart';
 import 'push_sheet.dart';
 
@@ -270,6 +271,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
               ),
+              SizedBox(height: t.s32),
+              const BriefTimesSection(),
             ],
           ],
         ),

@@ -164,6 +164,20 @@ class TaskStore {
   Future<List<PulledTask>> onDay(DateTime day) =>
       _tasks("status != 'dismissed' AND day = ?", [TaskCalendar.iso(day)]);
 
+  Future<List<PulledTask>> forClient({
+    int? businessId,
+    List<int> people = const [],
+  }) {
+    final where = [
+      if (businessId != null) 'business_id = ?',
+      if (people.isNotEmpty)
+        'person_id IN (${List.filled(people.length, '?').join(', ')})',
+    ];
+    if (where.isEmpty) return Future.value(const []);
+    return _tasks("status != 'dismissed' AND (${where.join(' OR ')})",
+        [?businessId, ...people]);
+  }
+
   Future<List<PulledTask>> openVisitsFrom(DateTime day) => _tasks(
       "status = 'open' AND kind = ? AND day >= ?",
       [TaskKind.visit.name, TaskCalendar.iso(day)]);

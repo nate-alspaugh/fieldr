@@ -210,7 +210,7 @@ void main() {
     final notes = await book.summaries();
     expect(notes.single.title, 'Imported recording');
     expect(notes.single.kind, NoteKind.quick);
-    expect(await archive.database.getVersion(), 6);
+    expect(await archive.database.getVersion(), 7);
     expect(await archive.tasks.openTasks(today: DateTime(2026, 10, 29), now: DateTime(2026, 10, 29)), isEmpty);
     await archive.close();
     await home.delete(recursive: true);
@@ -246,7 +246,7 @@ void main() {
     expect((await book.summaries()).single.title, 'Imported recording');
     expect([for (final p in await archive.tasks.people()) p.name], ['Karen Liu']);
     expect(await book.lists(), isNotEmpty);
-    expect(await archive.database.getVersion(), 6);
+    expect(await archive.database.getVersion(), 7);
     await archive.close();
     await home.delete(recursive: true);
   });
@@ -276,7 +276,7 @@ void main() {
       path: path,
       root: home,
     );
-    expect(await archive.database.getVersion(), 6);
+    expect(await archive.database.getVersion(), 7);
     final kept = (await archive.tasks.onDay(DateTime(2026, 10, 30))).single;
     expect(kept.what, 'retread pricing');
     expect(kept.notes, '');

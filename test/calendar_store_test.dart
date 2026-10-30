@@ -96,7 +96,7 @@ void main() {
       path: path,
       root: Directory('${home.path}/files'),
     );
-    expect(await archive.database.getVersion(), 6);
+    expect(await archive.database.getVersion(), 7);
     expect(await archive.calendar.links(), isEmpty);
   });
 }
