@@ -162,13 +162,13 @@ class BusinessSpotter {
       } else if (mail.isNotEmpty) {
         (groups[mail] ??= []).add(c);
         names[mail] ??= mail;
-      } else if (address.isNotEmpty && c.addressKind == AddressKind.work) {
-        (groups[address] ??= []).add(c);
-        names[address] ??= c.card.address.split(RegExp(r'[,\n]')).first.trim();
       } else if (address.isNotEmpty &&
           (c.addressKind == AddressKind.home ||
               _unitMark.hasMatch(c.card.address))) {
         homes.add(HomeGuess(address: c.card.address.trim(), member: c));
+      } else if (address.isNotEmpty && c.addressKind == AddressKind.work) {
+        (groups[address] ??= []).add(c);
+        names[address] ??= c.card.address.split(RegExp(r'[,\n]')).first.trim();
       } else {
         loose.add(c);
       }

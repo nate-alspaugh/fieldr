@@ -5,11 +5,14 @@ import '../app_theme.dart';
 import '../coverage_engine.dart';
 import '../design_tokens.dart';
 import '../entry_archive.dart';
+import '../live_tasks.dart';
 import '../note_models.dart';
+import '../people.dart';
 import '../widgets/parts.dart';
 import 'follow_up_sheet.dart';
 import 'item_sheets.dart';
 import 'note_actions.dart';
+import 'person_form.dart';
 import 'transcript_screen.dart';
 
 class SummaryScreen extends StatefulWidget {
@@ -30,6 +33,8 @@ class _SummaryScreenState extends State<SummaryScreen> {
   List<TextEditingController> _bulletEdits = [];
   final Map<String, String> _nameChoice = {};
   final List<String> _resolved = [];
+  Set<String> _known = const {};
+  final Set<String> _notNow = {};
 
   @override
   void didChangeDependencies() {
@@ -55,8 +60,12 @@ class _SummaryScreenState extends State<SummaryScreen> {
     final book = _services!.book;
     final detail = await book.detail(widget.noteId);
     final lines = await book.lines(widget.noteId);
+    final known = {
+      for (final p in await _services!.directory.store.people()) p.name.trim(),
+    };
     if (!mounted) return;
     setState(() {
+      _known = known;
       _detail = detail;
       _lines = lines;
       _missing = detail == null;
@@ -127,6 +136,9 @@ class _SummaryScreenState extends State<SummaryScreen> {
         if (heardName(p) == heard) p,
     ];
     final name = choice == someoneNew ? heard : choice;
+    if (choice == someoneNew) {
+      if (await _addPerson(heard, same) == null) return;
+    }
     for (final p in same) {
       await _services!.book.updateItem(
         p.copyWith(title: name, checkThis: false),
@@ -140,6 +152,124 @@ class _SummaryScreenState extends State<SummaryScreen> {
                     '${same.length == 1 ? 'item' : 'items'}',
           ));
     }
+  }
+
+  List<PulledItem> _newPeople(NoteDetail detail) {
+    final seen = <String>{};
+    return [
+      for (final item in detail.livePulled)
+        if (item.kind.isTask &&
+            !item.checkThis &&
+            (item.fields['who'] ?? '').trim().isNotEmpty &&
+            !_known.contains(item.fields['who']!.trim()) &&
+            !_notNow.contains(item.fields['who']!.trim()) &&
+            seen.add(item.fields['who']!.trim()))
+          item,
+    ];
+  }
+
+  Future<int?> _addPerson(String name, List<PulledItem> items) async {
+    final services = _services!;
+    final company = _detail?.livePulled
+            .where((p) => p.kind == PulledKind.company)
+            .map((p) => p.title)
+            .firstOrNull ??
+        '';
+    final first = items.firstOrNull;
+    final edited = await showSheet<Person>(
+      context,
+      (_) => PersonForm(
+        person: Person(
+          name: name,
+          company: company,
+          origin: PersonOrigin.note,
+          heard: first?.quote == null
+              ? null
+              : Heard(noteId: widget.noteId, quote: first!.quote!, atMs: first.atMs),
+        ),
+        adding: true,
+      ),
+    );
+    if (edited == null || !mounted) return null;
+    final tasks = [
+      for (final item in items)
+        if (LiveTasks.taskIdOf(item) case final id?)
+          ?await services.book.tasks.task(id),
+    ];
+    final id = await services.directory.addHeard(edited, tasks: tasks);
+    if (!mounted) return id;
+    final person = await services.directory.store.person(id);
+    if (!mounted || person == null) return id;
+    showToast(
+      context,
+      'Added ${person.name} to your Directory',
+      action: 'Save to phone',
+      onAction: () => services.directory.saveToPhone(person),
+    );
+    return id;
+  }
+
+  Widget _newPersonCard(Tokens t, NoteDetail detail, PulledItem item) {
+    final name = item.fields['who']!.trim();
+    final same = [
+      for (final p in detail.livePulled)
+        if ((p.fields['who'] ?? '').trim() == name) p,
+    ];
+    return Container(
+      padding: EdgeInsets.all(t.s16),
+      decoration: BoxDecoration(
+        color: t.bg,
+        borderRadius: BorderRadius.circular(t.rXl),
+        border: Border.all(color: t.ink, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.person_add_alt, color: t.ink),
+              SizedBox(width: t.s12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('$name is new', style: t.bodyStrong),
+                    Text(
+                      'Not in your Directory or your phone’s contacts. Add them '
+                      'so ${same.length == 1 ? 'this task links' : 'these ${same.length} tasks link'} '
+                      'to them.',
+                      style: t.caption,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: t.s12),
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: BlackButton(
+                  label: 'Add to Directory',
+                  icon: Icons.add,
+                  onTap: () => _addPerson(name, same),
+                ),
+              ),
+              SizedBox(width: t.s8),
+              Expanded(
+                flex: 2,
+                child: GreyButton(
+                  label: 'Not now',
+                  onTap: () => setState(() => _notNow.add(name)),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _followUp(NoteDetail detail) async {
@@ -282,6 +412,10 @@ class _SummaryScreenState extends State<SummaryScreen> {
         ],
         for (final item in _firstOfEachName(detail.flagged)) ...[
           _whichCard(t, detail, item),
+          SizedBox(height: t.s12),
+        ],
+        for (final item in _newPeople(detail)) ...[
+          _newPersonCard(t, detail, item),
           SizedBox(height: t.s12),
         ],
         for (final item in detail.livePulled) ...[

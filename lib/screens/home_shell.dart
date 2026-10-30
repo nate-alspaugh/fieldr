@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../design_tokens.dart';
 import '../widgets/parts.dart';
+import 'directory_screen.dart';
 import 'entries_screen.dart';
 import 'new_note_screen.dart';
 import 'your_day_screen.dart';
@@ -31,14 +32,7 @@ class _HomeShellState extends State<HomeShell> {
         children: [
           const YourDayScreen(),
           NewNoteScreen(onEditLists: () => _go(HomeTab.entries)),
-          _LaterTab(
-            title: 'Directory',
-            icon: Icons.contacts_outlined,
-            heading: 'Your people and businesses show here',
-            body: 'Companies and contacts you mention in notes are '
-                'collected here.',
-            onRecord: () => _go(HomeTab.record),
-          ),
+          const DirectoryScreen(),
           const EntriesScreen(),
         ],
       ),
@@ -120,46 +114,6 @@ class FloatingTabBar extends StatelessWidget {
               ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _LaterTab extends StatelessWidget {
-  const _LaterTab({
-    required this.title,
-    required this.icon,
-    required this.heading,
-    required this.body,
-    required this.onRecord,
-  });
-
-  final String title;
-  final IconData icon;
-  final String heading;
-  final String body;
-  final VoidCallback onRecord;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Tokens.of(context);
-    return SafeArea(
-      child: ListView(
-        padding: EdgeInsets.fromLTRB(t.gutter, t.s32, t.gutter, 120),
-        children: [
-          Text(title, style: t.display),
-          SizedBox(height: t.s24),
-          EmptyState(
-            icon: icon,
-            title: heading,
-            body: body,
-            action: BlackButton(
-              label: 'Start a note',
-              icon: Icons.mic_none,
-              onTap: onRecord,
-            ),
-          ),
-        ],
       ),
     );
   }

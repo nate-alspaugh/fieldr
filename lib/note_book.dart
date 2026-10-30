@@ -60,6 +60,12 @@ class NoteBook extends ChangeNotifier {
   Future<void> setCsvMatch(String signature, String match) =>
       _setProfile('csv:$signature', match);
 
+  Future<bool> askAboutNewBusinesses() async =>
+      await _profile('ask_new_businesses') != 'no';
+
+  Future<void> setAskAboutNewBusinesses(bool ask) =>
+      _setProfile('ask_new_businesses', ask ? 'yes' : 'no');
+
   void changed() => notifyListeners();
 
   Future<bool> setupDone() async => await _profile('setup_done') == 'yes';
