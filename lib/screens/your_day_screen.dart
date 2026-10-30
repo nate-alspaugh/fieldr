@@ -3,13 +3,17 @@ import 'package:flutter/material.dart';
 import '../app_services.dart';
 import '../app_theme.dart';
 import '../design_tokens.dart';
+import '../directory.dart';
+import '../nearest_order.dart';
 import '../note_models.dart';
 import '../task_store.dart';
 import '../tasks.dart';
+import '../visit_places.dart';
 import '../widgets/parts.dart';
 import '../your_day.dart';
 import 'add_to_day_sheet.dart';
 import 'day_parts.dart';
+import 'nearest_sheet.dart';
 import 'pick_day_sheet.dart';
 import 'recording_screen.dart';
 import 'summary_screen.dart';
@@ -27,6 +31,8 @@ class _YourDayScreenState extends State<YourDayScreen> {
   DayPlan? _plan;
   Map<DateTime, DayMark> _marks = const {};
   Map<int, String> _companies = const {};
+  Map<int, VisitPlace> _places = const {};
+  MapSpot? _here;
   Map<String, NoteSummary> _notes = const {};
   List<NoteSummary> _dayNotes = const [];
   Set<StartStep> _started = const {};
@@ -70,6 +76,10 @@ class _YourDayScreenState extends State<YourDayScreen> {
     final notes = await book.summaries();
     final started = await book.startSteps();
     final rep = await book.repName() ?? '';
+    final places = await VisitPlace.of(book.archive.directory, [
+      for (final t in tasks)
+        if (t.kind == TaskKind.visit) t,
+    ]);
     if (!mounted || load != _loads) return;
     setState(() {
       _plan = DayPlan.of(
@@ -90,7 +100,60 @@ class _YourDayScreenState extends State<YourDayScreen> {
       ];
       _started = started;
       _rep = rep;
+      _places = places;
     });
+    if (sameDay(day, _today) && places.values.any((p) => p.spot != null)) {
+      final here = await services.whereabouts.here();
+      if (mounted && load == _loads && here != null) setState(() => _here = here);
+    }
+  }
+
+  List<PulledTask> get _openVisits => [
+    for (final t in [?_plan?.upNext, ...?_plan?.timed, ...?_plan?.anytime])
+      if (t.kind == TaskKind.visit) t,
+  ];
+
+  Future<void> _nearestFirst() async {
+    final services = _services!;
+    final here = await services.whereabouts.here(ask: true);
+    if (!mounted) return;
+    if (here != null) setState(() => _here = here);
+    final used = await showNearestFirst(
+      context,
+      here: here,
+      stops: [
+        for (final v in _openVisits)
+          RouteStop(task: v, name: _title(v), spot: _places[v.id]?.spot),
+      ],
+    );
+    if (!used || !mounted) return;
+    final calendar = await services.calendar.chosen();
+    if (!mounted) return;
+    showToast(
+      context,
+      calendar == null ? 'Visit times moved' : 'Visit times moved · calendar updated',
+    );
+  }
+
+  Future<void> _directions(PulledTask task) async {
+    final place = _places[task.id];
+    final opened = await _services!.whereabouts.directions(
+      name: _title(task),
+      spot: place?.spot,
+      address: place?.address ?? '',
+    );
+    if (!opened && mounted) {
+      showToast(context, 'No address for this visit yet.');
+    }
+  }
+
+  String _title(PulledTask task) =>
+      TaskText.title(task, company: _company(task));
+
+  String? _milesTo(PulledTask task) {
+    final here = _here, spot = _places[task.id]?.spot;
+    if (here == null || spot == null) return null;
+    return MapSpot.miles(here.milesTo(spot));
   }
 
   void _show(DateTime day) {
@@ -168,7 +231,14 @@ class _YourDayScreenState extends State<YourDayScreen> {
       task.at!.hour * 60 + task.at!.minute >= now.hour * 60 + now.minute;
 
   String? _company(PulledTask task) =>
-      task.personId == null ? null : _companies[task.personId];
+      _places[task.id]?.company ??
+      (task.personId == null ? null : _companies[task.personId]);
+
+  String? _openDetail(PulledTask task) {
+    final miles = task.kind == TaskKind.visit ? _milesTo(task) : null;
+    if (miles == null) return null;
+    return 'Visit · $miles';
+  }
 
   String? _doneDetail(PulledTask task) {
     final note = _notes[task.doneNote];
@@ -322,8 +392,15 @@ class _YourDayScreenState extends State<YourDayScreen> {
             ? 'Later today'
             : 'Today',
         plan.timed,
+        nearest: isToday && _openVisits.length > 1,
       ),
-      ..._section(t, 'Anytime', plan.anytime, showTime: false),
+      ..._section(
+        t,
+        'Anytime',
+        plan.anytime,
+        showTime: false,
+        nearest: isToday && _openVisits.length > 1 && plan.timed.isEmpty,
+      ),
       ..._section(t, 'Done', plan.done),
     ];
     return [
@@ -374,17 +451,31 @@ class _YourDayScreenState extends State<YourDayScreen> {
     String title,
     List<PulledTask> tasks, {
     bool showTime = true,
+    bool nearest = false,
   }) {
     if (tasks.isEmpty) return const [];
     return [
       SizedBox(height: t.s24),
-      SectionHeader(title: title),
+      if (nearest)
+        Row(
+          children: [
+            Expanded(child: SectionHeader(title: title)),
+            SmallPill(
+              key: const Key('nearest-first'),
+              label: 'Nearest first',
+              icon: Icons.near_me_outlined,
+              onTap: _nearestFirst,
+            ),
+          ],
+        )
+      else
+        SectionHeader(title: title),
       for (final (i, task) in tasks.indexed)
         TaskRow(
           key: ValueKey('task-${task.id}'),
           task: task,
           company: _company(task),
-          detail: task.done ? _doneDetail(task) : null,
+          detail: task.done ? _doneDetail(task) : _openDetail(task),
           showTime: showTime,
           last: i == tasks.length - 1,
           onTap: () => _open(task),
@@ -436,7 +527,13 @@ class _YourDayScreenState extends State<YourDayScreen> {
             ],
           ),
           SizedBox(height: t.s16),
-          Text(title, style: t.title),
+          Row(
+            children: [
+              Expanded(child: Text(title, style: t.title)),
+              SizedBox(width: t.s8),
+              TickCircle(done: false, onTap: () => _tick(task), what: title),
+            ],
+          ),
           SizedBox(height: t.s4),
           Text(
             [
@@ -444,7 +541,10 @@ class _YourDayScreenState extends State<YourDayScreen> {
                 'Visit with ${task.person}'
               else
                 'Visit',
-              if (task.what.isNotEmpty) task.what.trim(),
+              if (task.what.isNotEmpty && company == null) task.what.trim(),
+              ?_milesTo(task),
+              if (_places[task.id]?.address.isNotEmpty == true)
+                _places[task.id]!.address,
             ].join(' · '),
             style: t.secondary.copyWith(fontSize: 15),
           ),
@@ -467,7 +567,7 @@ class _YourDayScreenState extends State<YourDayScreen> {
                 onTap: () => _recordVisit(task),
                 label: 'Record this visit',
                 child: Container(
-                  width: 64,
+                  width: 56,
                   height: 52,
                   decoration: BoxDecoration(
                     color: t.bg,
@@ -477,7 +577,20 @@ class _YourDayScreenState extends State<YourDayScreen> {
                 ),
               ),
               SizedBox(width: t.s8),
-              TickCircle(done: false, onTap: () => _tick(task), what: title),
+              Tap(
+                onTap: () => _directions(task),
+                label: 'Directions to $title',
+                child: Container(
+                  key: const Key('up-next-directions'),
+                  width: 56,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: t.bg,
+                    borderRadius: BorderRadius.circular(t.rMd),
+                  ),
+                  child: Icon(Icons.near_me_outlined, color: t.ink),
+                ),
+              ),
             ],
           ),
         ],

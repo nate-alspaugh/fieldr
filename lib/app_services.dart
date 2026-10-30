@@ -2,12 +2,14 @@ import 'package:flutter/widgets.dart';
 
 import 'backups.dart';
 import 'cloud_backup.dart';
+import 'calendar_sync.dart';
 import 'coverage_engine.dart';
 import 'model_readiness.dart';
 import 'note_book.dart';
 import 'note_playback.dart';
 import 'note_writers.dart';
 import 'transcriber.dart';
+import 'whereabouts.dart';
 
 class AppServices {
   AppServices({
@@ -22,8 +24,12 @@ class AppServices {
     this.readPulled = noPulledItems,
     this.files = const PlatformBackupFiles(),
     this.cloud = const PhoneCloudBackup(),
+    this.whereabouts = const NoWhereabouts(),
+    CalendarSync? calendar,
     DateTime Function()? now,
-  }) : now = now ?? DateTime.now;
+  })  : now = now ?? DateTime.now,
+        calendar = calendar ??
+            CalendarSync(book: book, phone: const NoPhoneCalendar(), now: now);
 
   final NoteBook book;
   final ModelReadiness readiness;
@@ -36,6 +42,8 @@ class AppServices {
   final PulledReader readPulled;
   final BackupFiles files;
   final CloudSwitch cloud;
+  final Whereabouts whereabouts;
+  final CalendarSync calendar;
   final DateTime Function() now;
 
   late final Backups backups = Backups(book, files);

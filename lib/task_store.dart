@@ -164,6 +164,10 @@ class TaskStore {
   Future<List<PulledTask>> onDay(DateTime day) =>
       _tasks("status != 'dismissed' AND day = ?", [TaskCalendar.iso(day)]);
 
+  Future<List<PulledTask>> openVisitsFrom(DateTime day) => _tasks(
+      "status = 'open' AND kind = ? AND day >= ?",
+      [TaskKind.visit.name, TaskCalendar.iso(day)]);
+
   Future<List<PulledTask>> overdue(DateTime today) =>
       _tasks("status = 'open' AND day < ?", [TaskCalendar.iso(today)]);
 

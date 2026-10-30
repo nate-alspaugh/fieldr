@@ -34,6 +34,7 @@ Record shows "Getting ready… NN%" until they are in. After that, fully offline
 | `FN_MAC_REPLAYS=<n>` | the Mac replay run below |
 | `FN_FEED_WAV=<file>` | Record streams `<files>/<file>` (a copy of a saved clip) in place of the mic, for emulators whose mic hears nothing. Pause does nothing in this mode |
 | `FN_AUTO_NOTES=<a.wav,b.wav>` | skips setup, then records one note per listed clip copy in `<files>` on the default list through the real Recording and Summary screens, waits for the summary, and holds it `FN_AUTO_HOLD_SECONDS` (default 15). Logs the day and section each of the note's tasks landed on (`FNDAY`). Quits after the last one on a Mac |
+| `FN_CALENDAR=<name>` | on start, if no calendar is chosen yet and calendar access is already granted, picks the phone calendar with that name for visits. For test runs before Settings is reached |
 | `FN_WRONG_WEEKDAY=true` | with `FN_AUTO_NOTES`: shifts the weekday of every day the AI names by one, to show the app's weekday check flag it ("Check the day") |
 
 ## Mac test build (dev only, never shipped)
@@ -97,8 +98,9 @@ flutter test integration_test/iphone_smoke_test.dart -d "$SIM" \
 lib/
 ├── main.dart                   startup: log, old-recording import, services, app
 ├── screens/                    splash and setup, the 4 tabs, Your Day, Add to Your
-│                               Day, Pick a Day, task pages, New Note, Recording,
-│                               Summary, transcript, Entries, lists, topic by voice
+│                               Day, Pick a Day, Nearest first, calendar choice,
+│                               task pages, New Note, Recording, Summary,
+│                               transcript, Entries, lists, topic by voice
 ├── widgets/parts.dart          the design's shared parts (rows, buttons, sheets)
 ├── app_services.dart           what every screen reads (store, speech, engine, player)
 ├── recording_session.dart      one note being recorded: checks, pause, calls, save
@@ -128,6 +130,13 @@ lib/
 ├── task_store.dart             tasks and their source notes in the database
 ├── your_day.dart               a day's sections (Up next, Later, Anytime, Done,
 │                               Overdue), row wording, getting-started steps
+├── visit_calendar.dart         phone calendars, events and their times, links
+├── calendar_store.dart         the chosen calendar and the visit-to-event links
+├── calendar_sync.dart          two-way sync of app-made visits with the phone
+├── phone_calendar.dart         the phone's calendar (Android and iPhone)
+├── nearest_order.dart          Nearest first: order, new times, miles saved
+├── visit_places.dart           a visit's business, address and map position
+├── whereabouts.dart            where the phone is; Directions in the Maps app
 ├── say_a_task.dart             "Hold and say it": one sentence through the task check
 ├── engine_choice.dart          which engine the app runs
 ├── judge_model.dart            loads Gemma 4 E2B on the device
@@ -174,6 +183,9 @@ Every recording is kept as its own note. Nothing is overwritten.
   It also keeps facts worth remembering about a person or a business, each linked to
   the note and the words it came from, client tips with the notes they were written
   from, the brief times, and which brief was seen on which day.
+- Visits the app puts in the phone's calendar are linked by event id. Only those
+  events are read back: a move there moves the visit, a delete there takes the
+  visit off Your Day (with Undo). Events the app did not make are never touched.
 - On start, an old `last-entry.wav` (and `last-entry.json`) is **copied** into a note
   named "Imported recording", then checked by size and hash. The originals stay
   where they are. The same file is never imported twice.
@@ -185,7 +197,9 @@ The capture loop works: streaming transcription, live coverage checkmarks with p
 quotes, live tasks with proof quotes ("Pulled so far"), and an end-of-entry report of
 what got missed. Every recording is saved as a note, with its tasks. Tasks land on
 Your Day (the Today tab) on the day they were said for; the rep adds more by voice or
-by hand, ticks them done, and plans any day ahead. Search is not built yet.
+by hand, ticks them done, and plans any day ahead. Visits go into the calendar the
+rep chose and follow moves made there; Nearest first reorders today's visits by
+straight-line distance. Search is not built yet.
 
 ## Licence
 

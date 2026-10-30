@@ -40,6 +40,9 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        val calendar = PhoneCalendar(contentResolver)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fieldr/calendar")
+            .setMethodCallHandler { call, result -> calendar.handle(call, result) }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
