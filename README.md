@@ -163,10 +163,12 @@ Every recording is kept as its own note. Nothing is overwritten.
 
 - `<files>` is the app's external files folder on Android (reachable with
   `adb pull`) and Application Support on iOS and macOS.
-- The database (`fieldr.db`, in Application Support, version 5) lists the notes and each file's
+- The database (`fieldr.db`, in Application Support, version 6) lists the notes and each file's
   size and SHA-256. It never holds audio. It also holds tasks, which note each task
   was said in (with the exact words and when), people and businesses. Each task has a day,
-  a time or Anytime, a status (open, done, dismissed), how it got done, and notes.
+  a time or Anytime, a status (open, done, dismissed), how it got done (ticked, visit recorded, sent or
+  called), notes, and for call, message and order tasks the saved draft, the order form
+  and when the rep last opened Mail, Messages or the dialer.
 - On start, an old `last-entry.wav` (and `last-entry.json`) is **copied** into a note
   named "Imported recording", then checked by size and hash. The originals stay
   where they are. The same file is never imported twice.

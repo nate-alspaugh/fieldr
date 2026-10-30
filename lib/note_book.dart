@@ -443,6 +443,36 @@ class NoteBook extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> saveDraft(int taskId, TaskDraft? draft) async {
+    await tasks.saveDraft(taskId, draft);
+    notifyListeners();
+  }
+
+  Future<void> saveOrder(int taskId, OrderForm order) async {
+    await tasks.saveOrder(taskId, order);
+    notifyListeners();
+  }
+
+  Future<void> handedOff(int taskId, DateTime at) async {
+    await tasks.setHandedOff(taskId, at);
+    notifyListeners();
+  }
+
+  Future<void> notSentYet(int taskId) async {
+    await tasks.setHandedOff(taskId, null);
+    notifyListeners();
+  }
+
+  Future<void> finishTask(int taskId, DoneHow how) async {
+    await tasks.markDone(taskId, how);
+    notifyListeners();
+  }
+
+  Future<void> messageInstead(int taskId, Channel channel) async {
+    await tasks.switchToMessage(taskId, channel);
+    notifyListeners();
+  }
+
   Future<Set<StartStep>> startSteps() async {
     final latched = {
       for (final name in (await _profile('started') ?? '').split(','))
