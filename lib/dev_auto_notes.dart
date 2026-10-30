@@ -43,6 +43,8 @@ class DevAutoNotes {
 
   static const bool openPages = bool.fromEnvironment('FN_AUTO_PAGES');
 
+  static const String repName = String.fromEnvironment('FN_REP_NAME');
+
   static const bool wrongWeekday = bool.fromEnvironment('FN_WRONG_WEEKDAY');
 
   static final RegExp _weekday =
