@@ -114,6 +114,24 @@ void main() {
         startsWith('met with rick'));
   });
 
+  test('the audio is saved before the last check, so a failed check keeps it',
+      () async {
+    final failing = _EndFails({'Contact': 'met with rick'});
+    final s = RecordingSession(
+      speech: h.speech,
+      engine: failing,
+      book: h.book,
+      list: list,
+    );
+    await s.start();
+    h.speech.say('met with rick over at springsteen trucking');
+    await expectLater(s.finish(), throwsStateError);
+    final notes = await h.archive.notes();
+    expect(notes, hasLength(1));
+    expect(h.archive.fileOf(notes.single.id, EntryArchive.audioFile).existsSync(),
+        isTrue);
+  });
+
   test('discard saves nothing', () async {
     final s = session(on: list);
     await s.start();
@@ -207,4 +225,11 @@ void main() {
     expect((await h.book.lines(id)).map((l) => l.source),
         [EntryArchive.audioFile, 'followup-1.wav']);
   });
+}
+
+class _EndFails extends FakeEngine {
+  _EndFails(super.answers);
+
+  @override
+  Future<void> end() async => throw StateError('the last check failed');
 }

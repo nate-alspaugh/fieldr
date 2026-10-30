@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-
 import 'coverage_checklist.dart';
 import 'coverage_engine.dart';
 import 'diag_log.dart';
@@ -56,8 +55,8 @@ class RecordingSession extends ChangeNotifier {
     this.followUp,
     this.control,
     DateTime Function()? now,
-  })  : _now = now ?? DateTime.now,
-        topics = [for (final t in list?.topics ?? const <Topic>[]) LiveTopic(t)];
+  }) : _now = now ?? DateTime.now,
+       topics = [for (final t in list?.topics ?? const <Topic>[]) LiveTopic(t)];
 
   final Transcriber speech;
   final CoverageEngine engine;
@@ -115,16 +114,16 @@ class RecordingSession extends ChangeNotifier {
   }
 
   List<PulledItem> get pulled => [
-        for (final item in _pulled)
-          if (!item.undone) item,
-      ];
+    for (final item in _pulled)
+      if (!item.undone) item,
+  ];
 
   int get taskCount => pulled.where((p) => p.kind.isTask).length;
 
   List<LiveTopic> get visibleTopics => [
-        for (final t in topics)
-          if (_inScope(t.topic.scope)) t,
-      ];
+    for (final t in topics)
+      if (_inScope(t.topic.scope)) t,
+  ];
 
   int get coveredCount => visibleTopics.where((t) => t.covered).length;
 
@@ -138,10 +137,12 @@ class RecordingSession extends ChangeNotifier {
     return newest;
   }
 
-  String? get companyName => pulled
-      .where((p) => p.kind == PulledKind.company)
-      .map((p) => p.title)
-      .firstOrNull ?? lockedClient;
+  String? get companyName =>
+      pulled
+          .where((p) => p.kind == PulledKind.company)
+          .map((p) => p.title)
+          .firstOrNull ??
+      lockedClient;
 
   String? get contactName => pulled
       .where((p) => p.kind == PulledKind.contact)
@@ -153,14 +154,14 @@ class RecordingSession extends ChangeNotifier {
     final want = scope.name.trim().toLowerCase();
     final names = switch (scope.kind) {
       ScopeKind.person => [
-          for (final p in pulled)
-            if (p.kind == PulledKind.contact) p.title,
-        ],
+        for (final p in pulled)
+          if (p.kind == PulledKind.contact) p.title,
+      ],
       ScopeKind.client => [
-          ?lockedClient,
-          for (final p in pulled)
-            if (p.kind == PulledKind.company) p.title,
-        ],
+        ?lockedClient,
+        for (final p in pulled)
+          if (p.kind == PulledKind.company) p.title,
+      ],
     };
     return names.any((n) => n.trim().toLowerCase() == want);
   }
@@ -172,8 +173,10 @@ class RecordingSession extends ChangeNotifier {
     speech.paused.addListener(_onMicPaused);
     _phase = RecordingPhase.listening;
     notifyListeners();
-    DiagLog.line('=== NOTE START list=${list?.name ?? 'none'} '
-        'topics=${topics.length} ===');
+    DiagLog.line(
+      '=== NOTE START list=${list?.name ?? 'none'} '
+      'topics=${topics.length} ===',
+    );
     await engine.begin([for (final t in visibleTopics) t.item]);
     _watching = true;
     _elapsed
@@ -220,8 +223,10 @@ class RecordingSession extends ChangeNotifier {
     final micPaused = speech.paused.value;
     if (micPaused && _phase == RecordingPhase.listening) {
       _enterPause(RecordingPhase.callPaused);
-      DiagLog.line('FNNOTE paused for a call at '
-          '${_elapsed.elapsedMilliseconds}ms');
+      DiagLog.line(
+        'FNNOTE paused for a call at '
+        '${_elapsed.elapsedMilliseconds}ms',
+      );
     } else if (!micPaused && _phase == RecordingPhase.callPaused) {
       _leavePause();
       DiagLog.line('FNNOTE call ended, resumed');
@@ -255,31 +260,32 @@ class RecordingSession extends ChangeNotifier {
     _elapsed.stop();
     await speech.stop();
     await control?.hide();
-    while (_judging) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
-    final sw = Stopwatch()..start();
-    await _tick(force: true);
-    await engine.end();
-    _watching = false;
-    _detach();
-    DiagLog.line('FNSTOP check ${sw.elapsedMilliseconds}ms '
-        'engine=${engine.name} transcriptLen=${transcript.length}');
 
     final pcm = speech.takePcm;
     if (pcm.isEmpty) {
+      await _finalCheck();
       _phase = RecordingPhase.discarded;
       notifyListeners();
       DiagLog.line('=== NOTE END nothing recorded ===');
       return null;
     }
     final target = followUp;
-    if (target != null) return _saveFollowUp(target, pcm);
+    if (target != null) {
+      final audio = await book.archive.saveFollowUp(
+        noteId: target.noteId,
+        pcm: pcm,
+        sentences: List.of(_sentences),
+        words: speech.words,
+      );
+      await _finalCheck();
+      return _recordFollowUp(target, audio);
+    }
     final noteId = await book.archive.saveRecording(
       pcm: pcm,
       sentences: List.of(_sentences),
       words: speech.words,
     );
+    await _finalCheck();
     final asked = visibleTopics;
     await book.saveRecorded(
       noteId: noteId,
@@ -298,13 +304,17 @@ class RecordingSession extends ChangeNotifier {
       ],
       pulled: List.of(_pulled),
     );
-    DiagLog.line('FNARCH saved note=$noteId '
-        'audio=${pcm.length + wavHeaderBytes}B checks=$_checks '
-        'covered=${asked.where((t) => t.covered).length}/${asked.length} '
-        'pulled=${pulled.length}');
+    DiagLog.line(
+      'FNARCH saved note=$noteId '
+      'audio=${pcm.length + wavHeaderBytes}B checks=$_checks '
+      'covered=${asked.where((t) => t.covered).length}/${asked.length} '
+      'pulled=${pulled.length}',
+    );
     for (final t in asked) {
-      DiagLog.line('FNSTOP ${t.topic.name} covered=${t.covered} '
-          'quote="${t.quote ?? ''}"');
+      DiagLog.line(
+        'FNSTOP ${t.topic.name} covered=${t.covered} '
+        'quote="${t.quote ?? ''}"',
+      );
     }
     _phase = RecordingPhase.done;
     notifyListeners();
@@ -312,13 +322,22 @@ class RecordingSession extends ChangeNotifier {
     return noteId;
   }
 
-  Future<String> _saveFollowUp(FollowUpTarget target, Uint8List pcm) async {
-    final audio = await book.archive.saveFollowUp(
-      noteId: target.noteId,
-      pcm: pcm,
-      sentences: List.of(_sentences),
-      words: speech.words,
+  Future<void> _finalCheck() async {
+    while (_judging) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    final sw = Stopwatch()..start();
+    await _tick(force: true);
+    await engine.end();
+    _watching = false;
+    _detach();
+    DiagLog.line(
+      'FNSTOP check ${sw.elapsedMilliseconds}ms '
+      'engine=${engine.name} transcriptLen=${transcript.length}',
     );
+  }
+
+  Future<String> _recordFollowUp(FollowUpTarget target, String audio) async {
     for (final t in visibleTopics) {
       final position = target.positions[t.topic.id];
       if (position == null || !t.covered) continue;
@@ -331,9 +350,11 @@ class RecordingSession extends ChangeNotifier {
     }
     await book.appendTranscript(target.noteId, transcript);
     await book.addPulled(target.noteId, List.of(pulled));
-    DiagLog.line('FNFOLLOWUP saved note=${target.noteId} file=$audio '
-        'covered=${visibleTopics.where((t) => t.covered).length}/'
-        '${visibleTopics.length} pulled=${pulled.length}');
+    DiagLog.line(
+      'FNFOLLOWUP saved note=${target.noteId} file=$audio '
+      'covered=${visibleTopics.where((t) => t.covered).length}/'
+      '${visibleTopics.length} pulled=${pulled.length}',
+    );
     _phase = RecordingPhase.done;
     notifyListeners();
     return target.noteId;
@@ -361,7 +382,9 @@ class RecordingSession extends ChangeNotifier {
     _detach();
     _phase = RecordingPhase.discarded;
     notifyListeners();
-    DiagLog.line('=== NOTE DISCARDED after ${_elapsed.elapsedMilliseconds}ms ===');
+    DiagLog.line(
+      '=== NOTE DISCARDED after ${_elapsed.elapsedMilliseconds}ms ===',
+    );
   }
 
   void _stopTimers() {
@@ -409,8 +432,10 @@ class RecordingSession extends ChangeNotifier {
         if (applied.change == Change.checked) {
           live.checkedAt = _now();
           _matched = live.topic.name;
-          DiagLog.line('FNSPEECHLAG ${live.topic.name} '
-              'spokenAt=${live.atMs}ms quote="$quote"');
+          DiagLog.line(
+            'FNSPEECHLAG ${live.topic.name} '
+            'spokenAt=${live.atMs}ms quote="$quote"',
+          );
         }
       }
       addPulled(readPulled(result));
