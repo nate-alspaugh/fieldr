@@ -338,8 +338,8 @@ class NoteSummaryCard extends StatelessWidget {
     final when = dayText(at, now) == 'Today'
         ? 'Today, ${timeOfDay(at).replaceAll(RegExp(r' [AP]M$'), '')}'
         : '${dayText(at, now)}, ${timeOfDay(at)}';
-    final header = note.kind == NoteKind.quick && note.repTitle == null
-        ? 'Quick note · ${timeOfDay(at)}'
+    final header = note.kind == NoteKind.quick
+        ? '${note.repTitle ?? note.aiTitle ?? 'Quick note'} · ${timeOfDay(at)}'
         : '${note.title} · $when';
     return Card2(
       key: const Key('note-summary'),

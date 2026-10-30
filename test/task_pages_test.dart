@@ -645,6 +645,32 @@ void main() {
       expect(done.doneHow, DoneHow.called);
     });
 
+    testWidgets('a quick note\'s card shows its own title and time', (
+      tester,
+    ) async {
+      final task = (await tester.runAsync(() async {
+        final note = await h.recordedNote(
+          sentences: const ['the north territory moves to maya on monday'],
+          at: DateTime(2026, 10, 29, 9, 12),
+        );
+        await h.book.writeSummary(
+          note,
+          title: 'Quick note in the car',
+          bullets: const ['The north territory moves to Maya on Monday.'],
+        );
+        return addTask(
+          TaskKind.call,
+          person: 'Maya Chen',
+          personId: maya,
+          channel: Channel.call,
+          noteId: note,
+        );
+      }))!;
+      await open(tester, task);
+      expect(find.text('Picked from your quick note'), findsOneWidget);
+      expect(find.text('Quick note in the car · 9:12 AM'), findsOneWidget);
+    });
+
     testWidgets('Message instead turns it into a message page', (tester) async {
       final task = (await tester.runAsync(
         () => addTask(
