@@ -1,8 +1,11 @@
 import 'coverage_engine.dart';
 import 'diag_log.dart';
+import 'directory.dart';
+import 'directory_rules.dart';
 import 'judge_model.dart';
 import 'note_book.dart';
 import 'note_models.dart';
+import 'people.dart';
 
 abstract class NoteWriter {
   Future<void> write(NoteBook book, String noteId, {String? title});
@@ -29,21 +32,73 @@ Below is a speech-to-text recap of a customer visit, spoken by a field sales rep
 """
 {{recap}}
 """
-
+{{companies}}
 Write the rep's notes on this visit, using only what the recap says. Answer with exactly these lines:
-{{titleLine}}- one short sentence with one fact from the recap
+{{titleLine}}{{companyLine}}- one short sentence with one fact from the recap
 - one short sentence with another fact
 Write 2 to 4 of these lines, most important first.''';
 
   static const String titleLine = 'TITLE: a title of 3 to 6 words\n';
 
-  static String promptFor(String transcript, {required bool withTitle}) {
+  static const int companiesShown = 8;
+
+  static String promptFor(
+    String transcript, {
+    required bool withTitle,
+    bool withCompany = false,
+    List<Business> companies = const [],
+  }) {
     final recap = transcript.length <= keepChars
         ? transcript
         : transcript.substring(transcript.length - keepChars);
+    final known = withCompany && companies.isNotEmpty
+        ? '\nCompanies already in the rep\'s directory:\n'
+            '${[for (final (i, b) in companies.indexed) 'B${i + 1} ${b.name}'].join('\n')}\n'
+        : '';
+    final companyLine = !withCompany
+        ? ''
+        : companies.isEmpty
+            ? 'COMPANY: the customer company this visit was with, or none\n'
+            : 'COMPANY: the customer company this visit was with: its B number '
+                'if it is listed above, its name if it is not listed, or none\n';
     return template
         .replaceAll('{{recap}}', recap)
-        .replaceAll('{{titleLine}}', withTitle ? titleLine : '');
+        .replaceAll('{{companies}}', known)
+        .replaceAll('{{titleLine}}', withTitle ? titleLine : '')
+        .replaceAll('{{companyLine}}', companyLine);
+  }
+
+  static List<Business> shortlist(
+    List<Business> all,
+    String transcript,
+    VisitCounts counts,
+  ) {
+    if (all.length <= companiesShown) return all;
+    final heard = {
+      for (final w in transcript.toLowerCase().split(RegExp('[^a-z]+')))
+        if (w.length >= 3) NameShortlist.soundKey(w),
+    };
+    bool soundsHeard(Business b) => b.name
+        .toLowerCase()
+        .split(RegExp('[^a-z]+'))
+        .where((w) => w.length >= 3)
+        .any((w) => heard.contains(NameShortlist.soundKey(w)));
+    final byVisits = [...all]
+      ..sort((a, b) => counts.ofBusiness(b.id!).compareTo(counts.ofBusiness(a.id!)));
+    return {...all.where(soundsHeard), ...byVisits}.take(companiesShown).toList();
+  }
+
+  static ({int? pick, String? name}) company(String? said, int known) {
+    final v = (said ?? '').trim();
+    if (v.isEmpty || RegExp(r'^(none|n/?a|unknown|-)\.?$', caseSensitive: false).hasMatch(v)) {
+      return (pick: null, name: null);
+    }
+    final ref = RegExp(r'^B(\d+)\b', caseSensitive: false).firstMatch(v);
+    if (ref != null) {
+      final i = int.parse(ref.group(1)!) - 1;
+      return i >= 0 && i < known ? (pick: i, name: null) : (pick: null, name: null);
+    }
+    return (pick: null, name: v);
   }
 
   @override
@@ -53,10 +108,24 @@ Write 2 to 4 of these lines, most important first.''';
       await book.writeSummary(noteId, title: title);
       return;
     }
+    final withCompany = title == null;
+    final directory = book.archive.directory;
+    final companies = withCompany
+        ? shortlist(
+            await directory.businesses(),
+            transcript,
+            await directory.visitCounts(),
+          )
+        : const <Business>[];
     final turn = await _judge.open(maxOutputTokens: replyTokens);
     final Reply reply;
     try {
-      reply = await turn.ask(promptFor(transcript, withTitle: title == null));
+      reply = await turn.ask(promptFor(
+        transcript,
+        withTitle: title == null,
+        withCompany: withCompany,
+        companies: companies,
+      ));
     } finally {
       await turn.close();
     }
@@ -64,6 +133,7 @@ Write 2 to 4 of these lines, most important first.''';
     DiagLog.line(
       'FNWRITE note=$noteId ${reply.millis}ms '
       'title="${title ?? written.title ?? ''}" bullets=${written.bullets.length} '
+      'company="${written.company ?? ''}" known=${companies.length} '
       'raw="${Quotes.clip(reply.text)}"',
     );
     await book.writeSummary(
@@ -71,10 +141,25 @@ Write 2 to 4 of these lines, most important first.''';
       title: title ?? written.title,
       bullets: written.bullets.isEmpty ? null : written.bullets,
     );
+    if (withCompany) {
+      final said = company(written.company, companies.length);
+      if (said.pick != null) {
+        await book.noteCompany(noteId, businessId: companies[said.pick!].id);
+      } else if (said.name != null) {
+        final known = (await directory.businesses())
+            .where((b) => BusinessSpotter.companyKey(b.name) ==
+                BusinessSpotter.companyKey(said.name!))
+            .firstOrNull;
+        await book.noteCompany(noteId, businessId: known?.id, newName: said.name);
+      }
+    }
   }
 
-  static ({String? title, List<String> bullets}) parse(String raw) {
+  static ({String? title, String? company, List<String> bullets}) parse(
+    String raw,
+  ) {
     String? title;
+    String? company;
     final bullets = <String>[];
     for (final line in raw.split('\n')) {
       final t = line.trim();
@@ -84,13 +169,19 @@ Write 2 to 4 of these lines, most important first.''';
         if (value.isNotEmpty) title ??= value;
         continue;
       }
+      final firm = t.toUpperCase().indexOf('COMPANY:');
+      if (firm >= 0) {
+        final value = _clean(t.substring(firm + 8));
+        if (value.isNotEmpty) company ??= value;
+        continue;
+      }
       final bullet = RegExp(r'^(?:[-*•]|\d+[.)])\s*(.+)$').firstMatch(t);
       if (bullet != null) {
         final value = _clean(bullet.group(1)!);
         if (value.isNotEmpty) bullets.add(value);
       }
     }
-    return (title: title, bullets: bullets.take(4).toList());
+    return (title: title, company: company, bullets: bullets.take(4).toList());
   }
 
   static String _clean(String s) {

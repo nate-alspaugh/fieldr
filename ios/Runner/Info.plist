@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSContactsUsageDescription</key>
+	<string>fieldr adds the people you visit from your contacts, and saves people from your notes back to your contacts when you ask.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>fieldr shows how far each business is and remembers where a business is when you visit it.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Field Note listens to your spoken visit debrief on-device to check coverage and extract follow-ups.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

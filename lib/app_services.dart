@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'coverage_engine.dart';
+import 'directory_book.dart';
 import 'model_readiness.dart';
 import 'note_book.dart';
 import 'note_playback.dart';
@@ -18,8 +19,10 @@ class AppServices {
     this.noteWriter = const NoNoteWriter(),
     required this.topicWriter,
     this.readPulled = noPulledItems,
+    DirectoryBook? directory,
     DateTime Function()? now,
-  }) : now = now ?? DateTime.now;
+  })  : now = now ?? DateTime.now,
+        directory = directory ?? DirectoryBook(book: book, now: now);
 
   final NoteBook book;
   final ModelReadiness readiness;
@@ -30,6 +33,7 @@ class AppServices {
   final NoteWriter noteWriter;
   final TopicWriter topicWriter;
   final PulledReader readPulled;
+  final DirectoryBook directory;
   final DateTime Function() now;
 }
 

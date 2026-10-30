@@ -11,12 +11,18 @@ import 'package:field_note_capture/app_services.dart';
 import 'package:field_note_capture/app_theme.dart';
 import 'package:field_note_capture/coverage_checklist.dart';
 import 'package:field_note_capture/coverage_engine.dart';
+import 'package:field_note_capture/directory.dart';
+import 'package:field_note_capture/directory_book.dart';
+import 'package:field_note_capture/directory_rules.dart';
 import 'package:field_note_capture/entry_archive.dart';
 import 'package:field_note_capture/model_readiness.dart';
 import 'package:field_note_capture/note_book.dart';
 import 'package:field_note_capture/note_models.dart';
 import 'package:field_note_capture/note_playback.dart';
 import 'package:field_note_capture/note_writers.dart';
+import 'package:field_note_capture/people.dart';
+import 'package:field_note_capture/phone_contacts.dart';
+import 'package:field_note_capture/places.dart';
 import 'package:field_note_capture/spoken_timeline.dart';
 import 'package:field_note_capture/tasks.dart';
 import 'package:field_note_capture/transcriber.dart';
@@ -256,6 +262,14 @@ class Harness {
   );
   final DateTime now = DateTime(2026, 10, 29, 10, 40);
   List<PulledItem> Function(CheckResult) readPulled = noPulledItems;
+  final FakePhoneContacts contacts = FakePhoneContacts();
+  final FakePlaces places = FakePlaces();
+  late final DirectoryBook directory = DirectoryBook(
+    book: book,
+    contacts: contacts,
+    places: places,
+    now: () => now,
+  );
 
   static bool _ffi = false;
 
@@ -290,6 +304,7 @@ class Harness {
         askMic: () async => mic,
         topicWriter: FakeTopicWriter(),
         readPulled: (r) => readPulled(r),
+        directory: directory,
         now: () => now,
       );
 
@@ -383,3 +398,56 @@ const PulledItem sampleVisit = PulledItem(
   atMs: 154000,
   fields: {'date': 'Thu, Nov 12', 'time': '10:00 AM'},
 );
+
+class FakePhoneContacts implements PhoneContacts {
+  FakePhoneContacts([List<IncomingContact>? contacts])
+      : contacts = contacts ?? [];
+
+  final List<IncomingContact> contacts;
+  ContactsAccess state = ContactsAccess.granted;
+  ContactsAccess afterAsk = ContactsAccess.granted;
+  final Map<String, ContactCard> saved = {};
+  int asked = 0;
+
+  @override
+  Future<ContactsAccess> check() async => state;
+
+  @override
+  Future<ContactsAccess> ask() async {
+    asked++;
+    return state = afterAsk;
+  }
+
+  @override
+  Future<List<IncomingContact>> all() async => contacts;
+
+  @override
+  Future<String> save(ContactCard card, {String? phoneId}) async {
+    final id = phoneId ?? 'phone-${saved.length + 1}';
+    saved[id] = card;
+    return id;
+  }
+
+  @override
+  Future<void> openSettings() async {}
+}
+
+class FakePlaces implements Places {
+  final Map<String, MapSpot> addresses = {};
+  MapSpot? gps;
+  final List<String> looked = [];
+
+  @override
+  Future<MapSpot?> lookup(String address) async {
+    looked.add(address);
+    return addresses[address];
+  }
+
+  @override
+  Future<MapSpot?> here(SpotSource source) async => gps == null
+      ? null
+      : MapSpot(lat: gps!.lat, lng: gps!.lng, source: source);
+
+  @override
+  Future<MapSpot?> lastKnown() async => gps;
+}

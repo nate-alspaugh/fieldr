@@ -15,6 +15,7 @@ import 'checklist_store.dart';
 import 'cloud_backup.dart';
 import 'dev_auto_notes.dart';
 import 'diag_log.dart';
+import 'directory_book.dart';
 import 'engine_choice.dart';
 import 'entry_archive.dart';
 import 'entry_screen.dart';
@@ -27,6 +28,8 @@ import 'note_book.dart';
 import 'note_playback.dart';
 import 'note_writers.dart';
 import 'people.dart';
+import 'phone_contacts.dart';
+import 'places.dart';
 import 'screens/app_root.dart';
 import 'sherpa_transcriber.dart';
 import 'transcriber.dart';
@@ -128,7 +131,23 @@ Future<AppServices> _services() async {
     askMic: _askMic,
     noteWriter: GemmaNoteWriter(judge),
     topicWriter: GemmaTopicWriter(model, judge),
+    directory: DirectoryBook(
+      book: book,
+      contacts: await _phoneContacts(),
+      places: DevicePlaces(lookupOff: _noLookup, gpsOff: Platform.isMacOS),
+    ),
   );
+}
+
+const bool _noLookup = bool.fromEnvironment('FN_NO_LOOKUP');
+
+Future<PhoneContacts> _phoneContacts() async {
+  final dev = File(
+    '${(await AppPaths.files()).path}/${DevPhoneContacts.fileName}',
+  );
+  if (dev.existsSync()) return DevPhoneContacts(dev);
+  if (Platform.isAndroid || Platform.isIOS) return const DevicePhoneContacts();
+  return const NoPhoneContacts();
 }
 
 Future<MicAccess> _askMic() async {

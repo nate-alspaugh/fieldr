@@ -1,5 +1,6 @@
 import 'dev_auto_notes.dart';
 import 'diag_log.dart';
+import 'directory_store.dart';
 import 'note_models.dart';
 import 'people.dart';
 import 'task_calendar.dart';
@@ -29,10 +30,14 @@ class LiveTasks {
 
   List<int> get sentenceEnds => List.of(_sentenceEnds);
 
-  Future<void> begin(TaskStore store, {required DateTime noteDay}) async {
+  Future<void> begin(
+    TaskStore store, {
+    required DateTime noteDay,
+    Future<List<Person>>? phoneOnly,
+  }) async {
     _calendar = TaskCalendar(noteDay);
     try {
-      _directory = await store.people();
+      _directory = [...await store.people(), ...?await phoneOnly];
       _book = await store.openTasks(today: _calendar.today, now: noteDay);
       _recentPeople = await store.recentPeople();
     } catch (e) {
@@ -160,13 +165,16 @@ class LiveTasks {
     TaskStore store,
     String noteId, {
     bool append = false,
+    DirectoryStore? directory,
   }) async {
     if (_pulled.count == 0) return const [];
+    if (directory != null) await _adoptPhonePicks(directory, noteId);
     if (append) {
       await store.appendToNote(noteId, _pulled.tasks);
     } else {
       await store.saveNote(noteId, _pulled.tasks);
     }
+    if (directory != null) await directory.linkTasks(noteId, _pulled.tasks);
     for (final task in _pulled.tasks) {
       DiagLog.line(
         'FNTASKSAVED ${task.ref} id=${task.id} '
@@ -174,6 +182,31 @@ class LiveTasks {
       );
     }
     return [for (final task in _pulled.tasks) itemOf(task, noteId: noteId)];
+  }
+
+  Future<void> _adoptPhonePicks(DirectoryStore directory, String noteId) async {
+    final adopted = <String, Person>{};
+    for (final task in _pulled.tasks) {
+      if (task.personId != null || task.person == null) continue;
+      final pick = _directory
+          .where((p) => p.id == null && p.name == task.person)
+          .firstOrNull;
+      if (pick == null) continue;
+      final said = task.sources.lastOrNull;
+      final person = adopted[pick.phoneContactId ?? pick.name] ??= await directory.adopt(
+        pick,
+        heard: said == null
+            ? null
+            : Heard(noteId: noteId, quote: said.quote, atMs: said.saidAtMs),
+      );
+      task
+        ..personId = person.id
+        ..businessId = person.businessId;
+      DiagLog.line(
+        'FNPEOPLE adopted phone contact "${person.name}" as ${person.id} '
+        'for ${task.ref}',
+      );
+    }
   }
 
   void dispose() => _pulled.dispose();

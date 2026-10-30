@@ -5,6 +5,7 @@ import 'package:sqflite/sqflite.dart';
 
 import 'checklist_source.dart';
 import 'coverage_checklist.dart';
+import 'directory.dart';
 import 'entry_archive.dart';
 import 'live_tasks.dart';
 import 'note_models.dart';
@@ -48,6 +49,18 @@ class NoteBook extends ChangeNotifier {
   Future<String?> repName() => _profile('name');
 
   Future<void> setRepName(String name) => _setProfile('name', name.trim());
+
+  Future<String> workDomain() async => await _profile('work_domain') ?? '';
+
+  Future<void> setWorkDomain(String domain) => _setProfile(
+      'work_domain', domain.trim().toLowerCase().replaceFirst('@', ''));
+
+  Future<String?> csvMatch(String signature) => _profile('csv:$signature');
+
+  Future<void> setCsvMatch(String signature, String match) =>
+      _setProfile('csv:$signature', match);
+
+  void changed() => notifyListeners();
 
   Future<bool> setupDone() async => await _profile('setup_done') == 'yes';
 
@@ -359,7 +372,53 @@ class NoteBook extends ChangeNotifier {
     notifyListeners();
   }
 
+  static String companyItemId(int businessId, String noteId) =>
+      'company-$businessId-$noteId';
+
+  Future<void> noteCompany(
+    String noteId, {
+    int? businessId,
+    String? newName,
+  }) async {
+    final directory = archive.directory;
+    final added = businessId == null;
+    final id = businessId ??
+        await directory.saveBusiness(Business(
+          name: newName!.trim(),
+          origin: BusinessOrigin.note,
+          originNote: noteId,
+          createdAt: DateTime.now(),
+        ));
+    final business = (await directory.business(id))!;
+    await directory.linkNote(noteId, businessId: id);
+    await _ensureMeta(_db, noteId);
+    await _db.update('note_meta', {'kind': NoteKind.visit.name},
+        where: 'note_id = ?', whereArgs: [noteId]);
+    await addPulled(noteId, [
+      PulledItem(
+        id: companyItemId(id, noteId),
+        kind: PulledKind.company,
+        title: business.name,
+        detail: added ? 'New in your Directory' : 'In your Directory',
+        fields: {'business_id': '$id', if (added) 'added': 'yes'},
+      ),
+    ]);
+  }
+
+  Future<void> _undoCompany(PulledItem item, String noteId) async {
+    final id = int.tryParse(item.fields['business_id'] ?? '');
+    if (id == null) return;
+    final business = await archive.directory.business(id);
+    if (item.fields['added'] == 'yes' && business?.originNote == noteId) {
+      await archive.directory.removeBusiness(id);
+    } else {
+      await _db.delete('note_links',
+          where: 'note_id = ? AND business_id = ?', whereArgs: [noteId, id]);
+    }
+  }
+
   Future<void> undoItem(String noteId, PulledItem item) async {
+    if (item.kind == PulledKind.company) await _undoCompany(item, noteId);
     final now = DateTime.now().millisecondsSinceEpoch;
     await _db.transaction((txn) async {
       await txn.update(
@@ -386,6 +445,29 @@ class NoteBook extends ChangeNotifier {
   }
 
   Future<void> restoreItem(PulledItem item) async {
+    final noteId = (await _db.query('pulled_items',
+            columns: ['note_id'], where: 'id = ?', whereArgs: [item.id]))
+        .firstOrNull?['note_id'] as String?;
+    final businessId = int.tryParse(item.fields['business_id'] ?? '');
+    if (noteId != null && businessId != null) {
+      final directory = archive.directory;
+      var id = businessId;
+      if (await directory.business(id) == null) {
+        id = await directory.saveBusiness(Business(
+          name: item.title,
+          origin: BusinessOrigin.note,
+          originNote: noteId,
+          createdAt: DateTime.now(),
+        ));
+        await _db.update(
+          'pulled_items',
+          {'fields': jsonEncode({...item.fields, 'business_id': '$id'})},
+          where: 'id = ?',
+          whereArgs: [item.id],
+        );
+      }
+      await directory.linkNote(noteId, businessId: id);
+    }
     await _db.transaction((txn) async {
       await txn.update(
         'pulled_items',

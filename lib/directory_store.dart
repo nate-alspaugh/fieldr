@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 
 import 'directory.dart';
+import 'directory_rules.dart';
 import 'people.dart';
+import 'tasks.dart';
 
 class DirectoryStore {
   DirectoryStore(this._db);
@@ -241,6 +243,36 @@ class DirectoryStore {
         await txn.delete('businesses',
             where: 'id = ?', whereArgs: [businessId]);
       });
+
+  Future<Person> adopt(Person p, {Heard? heard}) async {
+    final key = BusinessSpotter.companyKey(p.company);
+    final at = key.isEmpty
+        ? null
+        : (await businesses())
+            .where((b) => BusinessSpotter.companyKey(b.name) == key)
+            .firstOrNull;
+    final adopted = Person(
+      name: p.name,
+      company: at?.name ?? p.company,
+      role: p.role,
+      phone: p.phone,
+      email: p.email,
+      address: p.address,
+      businessId: at?.id,
+      phoneContactId: p.phoneContactId,
+      pushed: p.pushed,
+      origin: PersonOrigin.phone,
+      heard: heard,
+    );
+    return (await person(await savePerson(adopted)))!;
+  }
+
+  Future<void> linkTasks(String noteId, List<PulledTask> tasks) async {
+    for (final t in tasks) {
+      if (t.personId != null) await linkNote(noteId, personId: t.personId);
+      if (t.businessId != null) await linkNote(noteId, businessId: t.businessId);
+    }
+  }
 
   Future<void> linkNote(String noteId, {int? personId, int? businessId}) =>
       _db.insert(

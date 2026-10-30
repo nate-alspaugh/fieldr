@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'coverage_checklist.dart';
 import 'coverage_engine.dart';
 import 'diag_log.dart';
+import 'directory_book.dart';
 import 'entry_archive.dart';
 import 'live_tasks.dart';
 import 'model_config.dart';
@@ -44,6 +45,14 @@ class FollowUpTarget {
   final Map<String, int> positions;
 }
 
+class NoteLock {
+  const NoteLock({required this.name, this.businessId, this.personId});
+
+  final String name;
+  final int? businessId;
+  final int? personId;
+}
+
 class RecordingSession extends ChangeNotifier {
   RecordingSession({
     required this.speech,
@@ -52,7 +61,8 @@ class RecordingSession extends ChangeNotifier {
     required this.list,
     this.writer = const NoNoteWriter(),
     this.readPulled = noPulledItems,
-    this.lockedClient,
+    this.lock,
+    this.directory,
     this.followUp,
     this.completesTask,
     this.control,
@@ -66,7 +76,8 @@ class RecordingSession extends ChangeNotifier {
   final TalkingPointList? list;
   final NoteWriter writer;
   final PulledReader readPulled;
-  final String? lockedClient;
+  final NoteLock? lock;
+  final DirectoryBook? directory;
   final FollowUpTarget? followUp;
   final int? completesTask;
   final RecordingControl? control;
@@ -91,6 +102,8 @@ class RecordingSession extends ChangeNotifier {
   int _checks = 0;
   String? _matched;
   String? _savedNoteId;
+
+  String? get lockedClient => lock?.name;
 
   RecordingPhase get phase => _phase;
   bool get hasList => list != null;
@@ -184,8 +197,13 @@ class RecordingSession extends ChangeNotifier {
       '=== NOTE START list=${list?.name ?? 'none'} '
       'topics=${topics.length} ===',
     );
+    final phoneOnly = directory?.phoneCandidates();
     await engine.begin([for (final t in visibleTopics) t.item]);
-    await _tasks.begin(book.archive.tasks, noteDay: _now());
+    await _tasks.begin(
+      book.archive.tasks,
+      noteDay: _now(),
+      phoneOnly: phoneOnly,
+    );
     _watching = true;
     _elapsed
       ..reset()
@@ -313,8 +331,20 @@ class RecordingSession extends ChangeNotifier {
             atMs: t.atMs,
           ),
       ],
-      pulled: [..._pulled, ...tasks],
+      pulled: [
+        if (lock?.businessId != null &&
+            !_pulled.any((p) => p.kind == PulledKind.company))
+          PulledItem(
+            id: 'lock-$noteId',
+            kind: PulledKind.company,
+            title: lock!.name,
+            detail: 'Recorded from its page',
+          ),
+        ..._pulled,
+        ...tasks,
+      ],
     );
+    await _linkLock(noteId);
     final visit = completesTask;
     if (visit != null) {
       await book.completeVisit(visit, noteId);
@@ -360,7 +390,12 @@ class RecordingSession extends ChangeNotifier {
     bool append = false,
   }) async {
     try {
-      return await _tasks.save(book.archive.tasks, noteId, append: append);
+      return await _tasks.save(
+        book.archive.tasks,
+        noteId,
+        append: append,
+        directory: book.archive.directory,
+      );
     } catch (e) {
       DiagLog.line('FNTASK save failed note=$noteId: $e');
       return [for (final task in _tasks.tasks) LiveTasks.itemOf(task)];
@@ -398,6 +433,24 @@ class RecordingSession extends ChangeNotifier {
     _phase = RecordingPhase.done;
     notifyListeners();
     return target.noteId;
+  }
+
+  Future<void> _linkLock(String noteId) async {
+    final locked = lock;
+    if (locked == null) return;
+    try {
+      final store = book.archive.directory;
+      if (locked.personId != null) {
+        await store.linkNote(noteId, personId: locked.personId);
+      }
+      final businessId = locked.businessId;
+      if (businessId != null) {
+        await store.linkNote(noteId, businessId: businessId);
+        unawaited(directory?.visitedAt(businessId));
+      }
+    } catch (e) {
+      DiagLog.line('FNPEOPLE lock link failed note=$noteId: $e');
+    }
   }
 
   Future<void> _write(String noteId) async {
