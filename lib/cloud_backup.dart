@@ -71,11 +71,14 @@ class CloudBackup {
           '$db-shm',
         ],
       });
-      final support = await getApplicationSupportDirectory();
+      final models = Directory(
+        '${(await getApplicationSupportDirectory()).path}/models',
+      );
+      await models.create(recursive: true);
       final documents = await getApplicationDocumentsDirectory();
       await _channel.invokeMethod<void>('setExcluded', {
         'excluded': true,
-        'paths': ['${support.path}/models', documents.path],
+        'paths': [models.path, documents.path],
       });
     }
     DiagLog.line('FNBACKUP cloud backup ${allowed ? 'on' : 'off'}');

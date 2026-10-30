@@ -35,10 +35,10 @@ final class FieldrPlatform {
       name: "fieldr/recording_control", binaryMessenger: messenger)
     cloudBackup = FlutterMethodChannel(
       name: "fieldr/cloud_backup", binaryMessenger: messenger)
+    files = FlutterMethodChannel(name: "fieldr/files", binaryMessenger: messenger)
     recordingControl.setMethodCallHandler { [weak self] call, result in
       self?.onRecordingControl(call, result)
     }
-    files = FlutterMethodChannel(name: "fieldr/files", binaryMessenger: messenger)
     cloudBackup.setMethodCallHandler { call, result in
       FieldrPlatform.onCloudBackup(call, result)
     }

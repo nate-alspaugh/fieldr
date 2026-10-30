@@ -22,6 +22,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 const String _backupName = String.fromEnvironment('FN_RESTORE_FILE');
+const String _clips = String.fromEnvironment('FN_IMPORT_CLIPS');
+const String _preseed = String.fromEnvironment('FN_PRESEED');
+
+Future<void> _importClips(EntryArchive archive, String names) async {
+  final root = await AppPaths.files();
+  final last = File('${root.path}/${EntryArchive.lastEntryWav}');
+  for (final name in names.split(',')) {
+    final clip = File('${root.path}/clips/$name');
+    expect(clip.existsSync(), isTrue, reason: 'copy $name to ${clip.path}');
+    if (last.existsSync()) last.deleteSync();
+    await clip.copy(last.path);
+    final result = await archive.importLastEntry();
+    DiagLog.line('FNIMPORT $name ${result.outcome.name} note=${result.noteId}');
+  }
+}
 
 class _PickTheCopy implements BackupFiles {
   _PickTheCopy(this.backup);
@@ -33,7 +48,17 @@ class _PickTheCopy implements BackupFiles {
   Future<Directory> scratch() => platform.scratch();
 
   @override
-  Future<SavedCopy?> save(File file, String name) => platform.save(file, name);
+  Future<SavedCopy?> save(File file, String name) async {
+    final folder = Directory('${(await AppPaths.files()).path}/Files');
+    await folder.create(recursive: true);
+    final copy = await file.copy('${folder.path}/$name');
+    DiagLog.line('FNSAVED ${copy.path}');
+    return SavedCopy(
+      name: name,
+      bytes: await copy.length(),
+      sha256: await sha256OfFile(copy),
+    );
+  }
 
   @override
   Future<File?> pick(Directory into) async =>
@@ -61,45 +86,96 @@ Future<void> _hold(WidgetTester tester, String shot) async {
   }
 }
 
+Future<(NoteBook, AppServices)> _open(File backup) async {
+  final archive = await EntryArchive.forApp();
+  final book = NoteBook(archive);
+  await book.ensureSeeded();
+  if (!await book.setupDone()) {
+    await book.setRepName('Sam');
+    await book.markSetupDone();
+  }
+  final model = JudgeModel();
+  final judge = JudgeGate(model);
+  return (
+    book,
+    AppServices(
+      book: book,
+      readiness: ModelReadiness(
+        prepareSpeech: (_) async {},
+        prepareModel: (_) async {},
+      ),
+      speech: SherpaTranscriber(),
+      engine: buildEngine(judge),
+      playback: NotePlayback(JustAudioOut()),
+      askMic: () async => MicAccess.granted,
+      topicWriter: GemmaTopicWriter(model, judge),
+      files: _PickTheCopy(backup),
+      cloud: const PhoneCloudBackup(),
+    ),
+  );
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets(
-    'restores a backup made on another install and every hash matches',
+    'imports copies of saved clips, then backs every note up to one file',
+    skip: _clips.isEmpty,
     timeout: const Timeout(Duration(minutes: 20)),
     (tester) async {
-      expect(_backupName, isNotEmpty,
-          reason: 'run with --dart-define=FN_RESTORE_FILE=<name>.tar');
+      await DiagLog.init();
+      final root = await AppPaths.files();
+      final archive = await EntryArchive.forApp();
+      await _importClips(archive, _clips);
+      final (book, services) = await _open(File('${root.path}/unused.tar'));
+      for (final note in await archive.notes()) {
+        DiagLog.line('FNNOTE ${note.id} audio sha256=${note.audioSha256} '
+            'bytes=${note.audioBytes}');
+      }
+
+      await tester.pumpWidget(FieldrApp(services: services));
+      await _waitFor(tester, find.text('Entries'));
+      await tester.tap(find.text('Entries'));
+      await _waitFor(tester, find.text('Talking point lists'));
+      await _hold(tester, 'entries-top');
+      final card = find.byKey(const Key('entries-backup-card'));
+      await tester.dragUntilVisible(
+        card,
+        find.byType(Scrollable).first,
+        const Offset(0, -300),
+      );
+      await _hold(tester, 'entries-card-before');
+      await tester.tap(card);
+      await _waitFor(
+        tester,
+        find.textContaining('Every file checked.'),
+        timeout: const Duration(minutes: 10),
+      );
+      await _hold(tester, 'entries-card-after');
+      expect(await book.lastBackup(), isNotNull);
+
+      await tester.tap(find.text('Today'));
+      await _waitFor(tester, find.bySemanticsLabel('Settings'));
+      await tester.tap(find.bySemanticsLabel('Settings'));
+      await _waitFor(tester, find.text('Restore from a backup'));
+      await _hold(tester, 'settings-after-backup');
+    },
+  );
+
+  testWidgets(
+    'restores a backup made on another install and every hash matches',
+    skip: _backupName.isEmpty,
+    timeout: const Timeout(Duration(minutes: 20)),
+    (tester) async {
       await DiagLog.init();
       final backup = File('${(await AppPaths.files()).path}/$_backupName');
       expect(backup.existsSync(), isTrue,
           reason: 'put a copy of the backup at ${backup.path}');
 
       final archive = await EntryArchive.forApp();
-      final book = NoteBook(archive);
-      await book.ensureSeeded();
-      if (!await book.setupDone()) {
-        await book.setRepName('Sam');
-        await book.markSetupDone();
-      }
+      if (_preseed.isNotEmpty) await _importClips(archive, _preseed);
+      final (book, services) = await _open(backup);
       final before = {for (final n in await archive.notes()) n.id};
-      final model = JudgeModel();
-      final judge = JudgeGate(model);
-      final services = AppServices(
-        book: book,
-        readiness: ModelReadiness(
-          prepareSpeech: (_) async {},
-          prepareModel: (_) async {},
-        ),
-        speech: SherpaTranscriber(),
-        engine: buildEngine(judge),
-        playback: NotePlayback(JustAudioOut()),
-        askMic: () async => MicAccess.granted,
-        topicWriter: GemmaTopicWriter(model, judge),
-        files: _PickTheCopy(backup),
-        cloud: const PhoneCloudBackup(),
-      );
-
       await tester.pumpWidget(FieldrApp(services: services));
       await _waitFor(tester, find.text('Today'));
       await tester.tap(find.text('Today'));
