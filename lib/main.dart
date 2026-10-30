@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -115,7 +116,10 @@ class FieldrApp extends StatelessWidget {
     title: 'fieldr',
     debugShowCheckedModeBanner: false,
     theme: fieldrTheme(),
-    builder: (context, child) => Services(services: services, child: child!),
+    builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark,
+      child: Services(services: services, child: child!),
+    ),
     home: const AppRoot(),
   );
 }
