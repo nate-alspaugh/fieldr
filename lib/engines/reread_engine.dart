@@ -19,7 +19,8 @@ class RereadEngine implements CoverageEngine {
   final int windowTokens;
 
   static const double switchAt = 0.8;
-  static const double keepNewest = 0.3;
+  static const int keepNewestChars = 300;
+  static const int refoldAboveChars = 900;
   static const int topicReplyTokens = 64;
   static const int taskReplyTokens = 256;
   static const int confirmReplyTokens = 8;
@@ -163,8 +164,7 @@ Write a short summary of it in under 80 words. Keep every name, company, product
             item,
       ];
 
-  String _recap(String transcript) {
-    final s = _summary;
+  String _recap(String transcript, RunningSummary? s) {
     if (s == null || s.upTo >= transcript.length) {
       return '"""\n$transcript\n"""';
     }
@@ -178,6 +178,7 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     String transcript,
     List<ChecklistItem> asking, [
     TaskAsk? tasks,
+    RunningSummary? summary,
   ]) {
     final base = tasks == null
         ? template
@@ -185,13 +186,12 @@ Write a short summary of it in under 80 words. Keep every name, company, product
             ? tasksOnly
             : combined;
     var prompt = base
-        .replaceAll('{{recap}}', _recap(transcript))
+        .replaceAll('{{recap}}', _recap(transcript, summary))
         .replaceAll('{{items}}', Quotes.itemsBlockFor(asking));
     if (tasks != null) {
       prompt = prompt
           .replaceAll('{{newPart}}', tasks.newPart)
           .replaceAll('{{calendar}}', tasks.calendar.block)
-
           .replaceAll('{{people}}', tasks.peopleBlock)
           .replaceAll('{{open}}', tasks.openBlock);
     }
@@ -212,12 +212,18 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     var turn = await _judge.open(maxOutputTokens: maxOut);
     var promptTokens = await turn.sizeInTokens(prompt);
     var summarizedMs = 0;
+    var usedSummary = false;
     if (promptTokens + maxOut > switchAt * windowTokens) {
       await turn.close();
-      final summarizing = Stopwatch()..start();
-      await _summarize(transcript, promptTokens, prompt.length);
-      summarizedMs = summarizing.elapsedMilliseconds;
-      prompt = promptFor(transcript, asking, tasks);
+      final from = _summary?.upTo ?? 0;
+      if (transcript.length - from > refoldAboveChars ||
+          (_summary == null && transcript.length > keepNewestChars)) {
+        final summarizing = Stopwatch()..start();
+        await _summarize(transcript, promptTokens);
+        summarizedMs = summarizing.elapsedMilliseconds;
+      }
+      usedSummary = _summary != null;
+      prompt = promptFor(transcript, asking, tasks, _summary);
       turn = await _judge.open(maxOutputTokens: maxOut);
       promptTokens = await turn.sizeInTokens(prompt);
     }
@@ -278,7 +284,8 @@ Write a short summary of it in under 80 words. Keep every name, company, product
         'tasks=${tasks == null ? 'no' : 'yes'} '
         'confirmMs=$confirmMs '
         '${summarizedMs > 0 ? 'summarizedMs=$summarizedMs ' : ''}'
-        '${_summary == null ? '' : 'summaryUpTo=${_summary!.upTo} '}'
+        '${usedSummary ? 'summaryUpTo=${_summary!.upTo} ' : ''}'
+        '${promptTokens + maxOut > switchAt * windowTokens ? 'overBudget ' : ''}'
         'asked=${[for (final i in asking) i.label]} '
         'hits=${[for (final h in hits) h.label]} open=${_open.toList()} '
         '${rejected.isEmpty ? '' : 'rejected=$rejected '}'
@@ -353,10 +360,9 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     return yes;
   }
 
-  Future<void> _summarize(String transcript, int tokens, int chars) async {
+  Future<void> _summarize(String transcript, int tokens) async {
     final from = _summary?.upTo ?? 0;
-    final perToken = tokens == 0 ? 4.0 : chars / tokens;
-    var cut = transcript.length - (keepNewest * windowTokens * perToken).round();
+    var cut = transcript.length - keepNewestChars;
     while (cut > from && cut < transcript.length && transcript[cut] != ' ') {
       cut++;
     }

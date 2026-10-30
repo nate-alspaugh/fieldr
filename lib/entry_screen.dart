@@ -72,6 +72,7 @@ class _EntryScreenState extends State<EntryScreen> {
   static const Duration _judgeInterval = Duration(milliseconds: 250);
   static const int _macReplays = int.fromEnvironment('FN_MAC_REPLAYS');
   static const int _minJudgeChars = 12;
+  static const int _bookShown = 8;
 
   bool _replaying = false;
   bool _finalising = false;
@@ -377,22 +378,26 @@ class _EntryScreenState extends State<EntryScreen> {
     if (committed.length <= _taskedChars) return null;
     final newPart = committed.substring(_taskedChars).trim();
     if (newPart.isEmpty) return null;
+    final people = NameShortlist.build(
+      directory: _directory,
+      transcript: committed,
+      pickedEarlier: [
+        for (final t in _pulled.tasks)
+          if (t.person != null) t.person!,
+      ],
+      recent: _recentPeople,
+    );
+    final names = {for (final p in people) p.name};
+    final fromBook = [
+      for (final t in _book.reversed)
+        if (!_pulled.tasks.contains(t) &&
+            (t.person == null || names.contains(t.person)))
+          t,
+    ].take(_bookShown).toList().reversed;
     return TaskAsk(
       calendar: _calendar,
-      people: NameShortlist.build(
-        directory: _directory,
-        transcript: committed,
-        pickedEarlier: [
-          for (final t in _pulled.tasks)
-            if (t.person != null) t.person!,
-        ],
-        recent: _recentPeople,
-      ),
-      open: [
-        ..._book,
-        for (final t in _pulled.tasks)
-          if (!_book.contains(t)) t,
-      ],
+      people: people,
+      open: [...fromBook, ..._pulled.tasks],
       newPart: newPart,
     );
   }

@@ -166,19 +166,28 @@ void main() {
   test('past 80% of the window the older part folds into a running summary',
       () async {
     final long = List.filled(300, 'word').join(' ');
+    var fullNoteTokens = 1700;
     final judge = FakeJudge(
       (p) => p.contains('Write a short summary') ? 'rick, payment plans' : 'NONE',
-      tokens: (p) => p.contains('THE NEWEST PART') ? 500 : 1700,
+      tokens: (p) => p.contains('THE NEWEST PART') ? 500 : fullNoteTokens,
     );
     final engine = RereadEngine(judge, windowTokens: 2048);
     await engine.begin(items);
 
     await engine.check(long, items);
 
-    expect(engine.summary, isNotNull);
-    expect(engine.summary!.upTo, greaterThan(0));
+    expect(engine.summary!.upTo, long.length - RereadEngine.keepNewestChars);
     expect(judge.asked.last, contains('EARLIER IN THE NOTE'));
     expect(judge.asked.last, contains('rick, payment plans'));
     expect(judge.asked.last, isNot(contains(long)));
+
+    final summaries = judge.asked.where((p) => p.contains('Write a short summary'));
+    await engine.check('$long more words', items);
+    expect(summaries, hasLength(1), reason: 'no refold until 900 new chars');
+
+    fullNoteTokens = 900;
+    await engine.check('$long more words again', items);
+    expect(judge.asked.last, contains('$long more words again'),
+        reason: 'a check that fits rereads the whole note');
   });
 }
