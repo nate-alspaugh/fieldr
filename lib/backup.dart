@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:sqflite/sqflite.dart';
 
 import 'backup_tar.dart';
+import 'directory_rules.dart';
 import 'entry_archive.dart';
 
 class BackupBroken implements Exception {
@@ -358,37 +359,19 @@ class Restorer {
       noteIds[id] = newId;
     }
 
-    if (noteIds.isNotEmpty) {
-      try {
-        await TarReader.read(backup, (entry, body) async {
-          final parts = BackupFormat.notePath(entry.path);
-          final newId = parts == null ? null : noteIds[parts.$1];
-          if (parts == null || newId == null) return;
-          await _copyOnce(
-            body,
-            archive.fileOf(newId, parts.$2),
-            staged.files[entry.path]!,
-          );
-          report.filesChecked++;
-        }, onProgress: onProgress);
-      } on TarBroken catch (e) {
-        throw BackupBroken(e.reason);
-      }
-    }
-
     await target.transaction((txn) async {
       final cols = <String, Set<String>>{};
       Future<Set<String>> columns(String table) async => cols[table] ??= {
             for (final r in await txn.rawQuery('PRAGMA table_info($table)'))
               r['name']! as String,
           };
-      Future<void> put(
+      Future<int> put(
         String table,
         Map<String, Object?> row, {
         ConflictAlgorithm? conflict,
       }) async {
         final have = await columns(table);
-        await txn.insert(
+        return txn.insert(
           table,
           {
             for (final e in row.entries)
@@ -404,7 +387,10 @@ class Restorer {
               : const [];
 
       for (final row in await rows('profile')) {
-        if ((row['key']! as String).startsWith('last_backup')) continue;
+        final key = row['key']! as String;
+        if (key.startsWith('last_backup') || _otherPhoneOnly.contains(key)) {
+          continue;
+        }
         await put('profile', row, conflict: ConflictAlgorithm.ignore);
       }
 
@@ -457,22 +443,62 @@ class Restorer {
         }
       }
 
-      final itemIds = {
-        for (final r in await txn.query('pulled_items', columns: ['id']))
-          r['id']! as String,
+      String? noteHere(Object? id) =>
+          noteIds[id] ?? (haveIds.contains(id) ? id! as String : null);
+
+      final businessIds = {
+        for (final b in await txn.query('businesses'))
+          BusinessSpotter.companyKey(b['name']! as String): b['id']! as int,
       };
+      final businessMap = <Object?, int>{};
+      for (final b in await rows('businesses')) {
+        final key = BusinessSpotter.companyKey(b['name']! as String);
+        businessMap[b['id']] = businessIds[key] ??= await put(
+          'businesses',
+          {...b, 'origin_note': noteHere(b['origin_note'])}..remove('id'),
+        );
+      }
+
+      String who(Map<String, Object?> p) =>
+          '${(p['name'] as String? ?? '').trim().toLowerCase()}|'
+          '${(p['company'] as String? ?? '').trim().toLowerCase()}';
+      final personIds = {
+        for (final p in await txn.query('people')) who(p): p['id']! as int,
+      };
+      final personMap = <Object?, int>{};
+      for (final p in await rows('people')) {
+        personMap[p['id']] = personIds[who(p)] ??= await put(
+          'people',
+          {
+            ...p,
+            'business_id': businessMap[p['business_id']],
+            'heard_note': noteHere(p['heard_note']),
+          }
+            ..remove('id')
+            ..remove('phone_contact_id')
+            ..remove('pushed'),
+        );
+      }
+
       final noteMeta = await rows('note_meta');
       final noteTopics = await rows('note_topics');
-      final items = await rows('pulled_items');
       final edits = await rows('transcript_edits');
       final undo = await rows('undo_log');
       final imports = await rows('imports');
+      final links = await rows('note_links');
+      final facts = await rows('facts');
+      final factRuns = await rows('fact_runs');
       for (final note in noteRows) {
         final id = note['id']! as String;
         final newId = noteIds[id];
         if (newId == null) continue;
         Map<String, Object?> moved(Map<String, Object?> r) =>
             {...r, 'note_id': newId};
+        Map<String, Object?> about(Map<String, Object?> r) => {
+              ...moved(r),
+              'person_id': personMap[r['person_id']],
+              'business_id': businessMap[r['business_id']],
+            };
         await put('notes', {...note, 'id': newId});
         for (final f in fileRows.where((f) => f['note_id'] == id)) {
           await put('note_files', moved(f));
@@ -483,14 +509,6 @@ class Restorer {
         for (final r in noteTopics.where((r) => r['note_id'] == id)) {
           await put('note_topics', moved(r));
         }
-        for (final r in items.where((r) => r['note_id'] == id)) {
-          var itemId = r['id']! as String;
-          while (itemIds.contains(itemId)) {
-            itemId = '$itemId-restored';
-          }
-          itemIds.add(itemId);
-          await put('pulled_items', {...moved(r), 'id': itemId});
-        }
         for (final r in edits.where((r) => r['note_id'] == id)) {
           await put('transcript_edits', moved(r));
         }
@@ -500,50 +518,52 @@ class Restorer {
         for (final r in imports.where((r) => r['note_id'] == id)) {
           await put('imports', moved(r), conflict: ConflictAlgorithm.ignore);
         }
+        for (final r in links.where((r) => r['note_id'] == id)) {
+          await put('note_links', about(r), conflict: ConflictAlgorithm.ignore);
+        }
+        for (final r in facts.where((r) => r['note_id'] == id)) {
+          await put('facts', about(r)..remove('id'));
+        }
+        for (final r in factRuns.where((r) => r['note_id'] == id)) {
+          await put('fact_runs', moved(r));
+        }
         report.added++;
       }
 
-      final people = await txn.query('people');
-      String who(Map<String, Object?> p) =>
-          '${(p['name'] as String? ?? '').trim().toLowerCase()}|'
-          '${(p['company'] as String? ?? '').trim().toLowerCase()}';
-      final personIds = {for (final p in people) who(p): p['id']! as int};
-      final personMap = <int, int>{};
-      Future<int?> person(Object? oldId) async {
-        if (oldId is! int) return null;
-        if (personMap.containsKey(oldId)) return personMap[oldId];
-        final row = (await rows('people')).where((p) => p['id'] == oldId).firstOrNull;
-        if (row == null) return null;
-        final key = who(row);
-        final id = personIds[key] ??
-            await txn.insert('people', {
-              for (final e in row.entries)
-                if (e.key != 'id' && (await columns('people')).contains(e.key))
-                  e.key: e.value,
-            });
-        personIds[key] = id;
-        return personMap[oldId] = id;
-      }
-
       final sources = await rows('task_sources');
-      final existingTasks = await txn.query('tasks');
       String taskKey(Map<String, Object?> t) =>
           '${t['kind']}|${t['what']}|${t['day']}|${t['created_at']}';
-      final taskKeys = {for (final t in existingTasks) taskKey(t)};
+      final taskIds = {
+        for (final t in await txn.query('tasks')) taskKey(t): t['id']! as int,
+      };
+      final taskMap = <Object?, int>{};
       for (final task in await rows('tasks')) {
         final own = sources.where((s) => s['task_id'] == task['id']).toList();
         final fromAdded = own.isNotEmpty &&
             own.every((s) => noteIds.containsKey(s['note_id']));
-        final handMade = own.isEmpty && !taskKeys.contains(taskKey(task));
-        if (!fromAdded && !handMade) continue;
-        final row = {...task}..remove('id');
-        row['person_id'] = await person(task['person_id']);
-        final have = await columns('tasks');
-        final newTask = await txn.insert('tasks', {
-          for (final e in row.entries)
-            if (have.contains(e.key)) e.key: e.value,
-        });
-        taskKeys.add(taskKey(task));
+        final handMade = own.isEmpty && !taskIds.containsKey(taskKey(task));
+        if (!fromAdded && !handMade) {
+          if (taskIds[taskKey(task)] case final same?) taskMap[task['id']] = same;
+          continue;
+        }
+        final order = task['order_form'] as String?;
+        final form =
+            order == null ? null : jsonDecode(order) as Map<String, dynamic>;
+        final newTask = await put(
+          'tasks',
+          {
+            ...task,
+            'person_id': personMap[task['person_id']],
+            'business_id': businessMap[task['business_id']],
+            'done_note': noteHere(task['done_note']),
+            if (form != null)
+              'order_form': jsonEncode(
+                {...form, 'teammate_id': personMap[form['teammate_id']]},
+              ),
+          }..remove('id'),
+        );
+        taskIds[taskKey(task)] = newTask;
+        taskMap[task['id']] = newTask;
         for (final s in own) {
           await put('task_sources', {
             ...s,
@@ -553,9 +573,76 @@ class Restorer {
         }
         report.tasksAdded++;
       }
+
+      final itemIds = {
+        for (final r in await txn.query('pulled_items', columns: ['id']))
+          r['id']! as String,
+      };
+      for (final r in await rows('pulled_items')) {
+        final newId = noteIds[r['note_id']];
+        if (newId == null) continue;
+        final id = r['id']! as String;
+        final task = _taskItem.firstMatch(id);
+        var itemId = task == null
+            ? id
+            : id.replaceRange(
+                0,
+                task.end,
+                'task-${taskMap[int.parse(task[1]!)] ?? _noRowHere}-',
+              );
+        while (itemIds.contains(itemId)) {
+          itemId = '$itemId-restored';
+        }
+        itemIds.add(itemId);
+        final fields = jsonDecode(r['fields']! as String) as Map<String, dynamic>;
+        final business = fields['business_id'] as String?;
+        await put('pulled_items', {
+          ...r,
+          'id': itemId,
+          'note_id': newId,
+          if (business != null)
+            'fields': jsonEncode({
+              ...fields,
+              'business_id':
+                  '${businessMap[int.tryParse(business)] ?? _noRowHere}',
+            }),
+        });
+      }
+
+      for (final r in await rows('client_tips')) {
+        await put(
+          'client_tips',
+          {...r, 'business_id': businessMap[r['business_id']]},
+          conflict: ConflictAlgorithm.ignore,
+        );
+      }
+
+      if (noteIds.isNotEmpty) {
+        try {
+          await TarReader.read(backup, (entry, body) async {
+            final parts = BackupFormat.notePath(entry.path);
+            final newId = parts == null ? null : noteIds[parts.$1];
+            if (parts == null || newId == null) return;
+            await _copyOnce(
+              body,
+              archive.fileOf(newId, parts.$2),
+              staged.files[entry.path]!,
+            );
+            report.filesChecked++;
+          }, onProgress: onProgress);
+        } on TarBroken catch (e) {
+          throw BackupBroken(e.reason);
+        }
+      }
     });
     return report;
   }
+
+  static const Set<String> _otherPhoneOnly = {'calendar_id', 'calendar_name'};
+
+  static const int _noRowHere = 0;
+
+  static final RegExp _taskItem = RegExp(r'^task-(\d+)-');
 
   static Future<void> _copyOnce(
     Stream<List<int>> body,

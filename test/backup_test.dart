@@ -7,9 +7,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:field_note_capture/backup.dart';
 import 'package:field_note_capture/backup_tar.dart';
 import 'package:field_note_capture/backups.dart';
+import 'package:field_note_capture/directory.dart';
 import 'package:field_note_capture/entry_archive.dart';
+import 'package:field_note_capture/live_tasks.dart';
 import 'package:field_note_capture/note_models.dart';
+import 'package:field_note_capture/people.dart';
+import 'package:field_note_capture/remembered.dart';
 import 'package:field_note_capture/tasks.dart';
+import 'package:field_note_capture/visit_calendar.dart';
 
 import 'support/fakes.dart';
 
@@ -37,6 +42,11 @@ Future<Map<String, int>> rowCounts(EntryArchive archive) async => {
         'people',
         'tasks',
         'task_sources',
+        'businesses',
+        'note_links',
+        'facts',
+        'fact_runs',
+        'client_tips',
       ])
         table: (await archive.database.rawQuery('SELECT COUNT(*) c FROM $table'))
             .single['c']! as int,
@@ -232,6 +242,163 @@ void main() {
     expect((await other.book.detail(mine))!.transcript, 'a different visit');
     expect((await other.book.detail(copy))!.title, 'Springsteen visit');
     expect(await other.book.repName(), 'Sam');
+  });
+
+  test('a fresh install gets back the Directory, links, facts and tips, '
+      'but not the old phone\'s contact or calendar links', () async {
+    final note = await phone.recordedNote(
+      seed: 5,
+      at: DateTime(2026, 10, 27, 14),
+      sentences: const ['rick says the night shift runs the yard'],
+    );
+    final store = phone.archive.directory;
+    await store.removeBusiness(await store.saveBusiness(
+      Business(name: 'Closed Account', createdAt: phone.now),
+    ));
+    final shop = await store.saveBusiness(
+      Business(name: 'Springsteen Trucking', createdAt: phone.now),
+    );
+    final rick = await store.savePerson(Person(
+      name: 'Rick Alvarez',
+      company: 'Springsteen Trucking',
+      businessId: shop,
+      phoneContactId: '57',
+      pushed: const ContactCard(name: 'Rick Alvarez'),
+    ));
+    await store.savePerson(const Person(name: 'Lena Ortiz', phoneContactId: '58'));
+    await phone.book.noteCompany(note, businessId: shop);
+    await phone.archive.tasks.saveNote(note, [pricing(phone.now)]);
+    final task = pricing(phone.now)
+      ..personId = rick
+      ..businessId = shop;
+    await phone.archive.tasks.saveNote(note, [task]);
+    await phone.book.addPulled(note, [LiveTasks.itemOf(task, noteId: note)]);
+    await phone.archive.remembered.saveRun(
+      note,
+      FactRunOutcome.written,
+      [
+        Fact(
+          noteId: note,
+          personId: rick,
+          text: 'Runs the night shift',
+          quote: 'the night shift runs the yard',
+          createdAt: phone.now,
+        ),
+      ],
+      at: phone.now,
+    );
+    await phone.archive.remembered.saveTips(
+      shop,
+      TipsFor(
+        notesKey: TipsFor.keyOf([note]),
+        tips: const [
+          ClientTip(kind: TipKind.timing, title: 'Go early', detail: 'Before 9'),
+        ],
+      ),
+      at: phone.now,
+    );
+    await phone.archive.calendar.choose(
+      const ChosenCalendar(id: '3', name: 'Work'),
+    );
+    final backup = await backUp(phone);
+
+    final report = await restoreInto(other, backup);
+
+    expect(report.added, 1);
+    final directory = other.archive.directory;
+    final business = (await directory.businesses()).single;
+    expect(business.name, 'Springsteen Trucking');
+    final people = {for (final p in await directory.people()) p.name: p};
+    expect(people.keys, unorderedEquals(['Rick Alvarez', 'Lena Ortiz']));
+    expect(people['Rick Alvarez']!.businessId, business.id);
+    for (final p in people.values) {
+      expect(p.phoneContactId, isNull, reason: p.name);
+      expect(p.pushed, isNull, reason: p.name);
+    }
+    final restored = (await other.archive.tasks.openTasks(
+      today: DateTime(2026, 10, 30),
+      now: other.now,
+    ))
+        .single;
+    expect(restored.personId, people['Rick Alvarez']!.id);
+    expect(restored.businessId, business.id);
+    expect(await directory.notesOf(businessId: business.id), [note]);
+    final remembered = other.archive.remembered;
+    expect(
+      (await remembered.about(personId: people['Rick Alvarez']!.id))
+          .single
+          .text,
+      'Runs the night shift',
+    );
+    expect(await remembered.ranOn(note), isTrue);
+    expect((await remembered.tipsFor(business.id!))!.tips.single.title,
+        'Go early');
+    final pulled = (await other.book.detail(note))!.pulled;
+    expect(
+      LiveTasks.taskIdOf(pulled.singleWhere((p) => p.kind == PulledKind.message)),
+      restored.id,
+    );
+    expect(
+      pulled.singleWhere((p) => p.kind == PulledKind.company).fields['business_id'],
+      '${business.id}',
+    );
+    expect(await other.archive.calendar.chosen(), isNull);
+
+    final rows = await rowCounts(other.archive);
+    await restoreInto(other, backup);
+    expect(await rowCounts(other.archive), rows);
+  });
+
+  test('a restore that fails part way adds nothing and copies no recording, '
+      'so a retry restores cleanly', () async {
+    final ids = await fill(phone);
+    final backup = await backUp(phone);
+    await other.archive.database.execute(
+      'CREATE TRIGGER full_disk BEFORE INSERT ON tasks '
+      "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+    final rows = await rowCounts(other.archive);
+
+    await expectLater(restoreInto(other, backup), throwsA(anything));
+
+    expect(await rowCounts(other.archive), rows);
+    expect(await hashesUnder(other.archive.root), isEmpty);
+
+    await other.archive.database.execute('DROP TRIGGER full_disk');
+    final report = await restoreInto(other, backup);
+
+    expect(report.added, 2);
+    expect(report.keptBoth, 0);
+    expect(
+      await hashesUnder(other.archive.root),
+      await hashesUnder(phone.archive.root),
+    );
+    expect((await other.book.detail(ids.first))!.title, 'Springsteen visit');
+  });
+
+  test('a copy that fails part way keeps the recordings already copied '
+      'and adds no note', () async {
+    final ids = await fill(phone);
+    final backup = await backUp(phone);
+    final blocker = 'notes/${ids.last}';
+    File('${other.archive.root.path}/$blocker').createSync(recursive: true);
+    final rows = await rowCounts(other.archive);
+
+    await expectLater(
+      restoreInto(other, backup),
+      throwsA(isA<FileSystemException>()),
+    );
+
+    expect(await rowCounts(other.archive), rows);
+    final first = {
+      for (final e in (await hashesUnder(phone.archive.root)).entries)
+        if (e.key.startsWith('notes/${ids.first}/')) e.key: e.value,
+    };
+    expect(first, isNotEmpty);
+    expect(
+      (await hashesUnder(other.archive.root))..remove(blocker),
+      first,
+    );
   });
 
   test('one changed byte stops the restore before anything is added', () async {
