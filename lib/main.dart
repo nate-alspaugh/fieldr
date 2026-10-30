@@ -5,6 +5,7 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import 'app_paths.dart';
 import 'app_services.dart';
 import 'app_theme.dart';
 import 'checklist_store.dart';
@@ -13,6 +14,7 @@ import 'diag_log.dart';
 import 'engine_choice.dart';
 import 'entry_archive.dart';
 import 'entry_screen.dart';
+import 'feed_transcriber.dart';
 import 'judge_model.dart';
 import 'lab.dart';
 import 'model_readiness.dart';
@@ -21,8 +23,10 @@ import 'note_playback.dart';
 import 'note_writers.dart';
 import 'screens/app_root.dart';
 import 'sherpa_transcriber.dart';
+import 'transcriber.dart';
 
-const bool _devScreen = Lab.enabled ||
+const bool _devScreen =
+    Lab.enabled ||
     int.fromEnvironment('FN_MAC_REPLAYS') > 0 ||
     bool.fromEnvironment('FN_DEV');
 
@@ -31,9 +35,7 @@ Future<void> main() async {
   await DiagLog.init();
   await _importLastEntry();
   await _applyCloudBackup();
-  await FlutterEdgeAi.initialize(
-    inferenceEngines: const [LiteRtLmEngine()],
-  );
+  await FlutterEdgeAi.initialize(inferenceEngines: const [LiteRtLmEngine()]);
   if (_devScreen) {
     runApp(const DevApp());
     return;
@@ -62,7 +64,13 @@ Future<void> _applyCloudBackup() async {
 Future<AppServices> _services() async {
   final book = NoteBook(await EntryArchive.forApp());
   await book.ensureSeeded(legacy: await ChecklistStore().load());
-  final speech = SherpaTranscriber();
+  final Transcriber speech = FeedTranscriber.wavFromEnvironment.isEmpty
+      ? SherpaTranscriber()
+      : FeedTranscriber(
+          SherpaTranscriber(),
+          '${(await AppPaths.files()).path}/'
+          '${FeedTranscriber.wavFromEnvironment}',
+        );
   final model = JudgeModel();
   final readiness = ModelReadiness(
     prepareSpeech: (progress) async {
@@ -104,13 +112,12 @@ class FieldrApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'fieldr',
-        debugShowCheckedModeBanner: false,
-        theme: fieldrTheme(),
-        builder: (context, child) =>
-            Services(services: services, child: child!),
-        home: const AppRoot(),
-      );
+    title: 'fieldr',
+    debugShowCheckedModeBanner: false,
+    theme: fieldrTheme(),
+    builder: (context, child) => Services(services: services, child: child!),
+    home: const AppRoot(),
+  );
 }
 
 class DevApp extends StatelessWidget {
@@ -118,9 +125,9 @@ class DevApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'fieldr beta',
-        debugShowCheckedModeBanner: false,
-        theme: fieldrTheme(),
-        home: const EntryScreen(),
-      );
+    title: 'fieldr beta',
+    debugShowCheckedModeBanner: false,
+    theme: fieldrTheme(),
+    home: const EntryScreen(),
+  );
 }

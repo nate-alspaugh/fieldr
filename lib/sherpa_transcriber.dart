@@ -35,6 +35,7 @@ class SherpaTranscriber implements Transcriber {
   int _segmentStartMs = 0;
   int _decodes = 0;
   bool _fromMic = false;
+  bool _streaming = false;
 
   bool _available = false;
   String _committed = '';
@@ -176,7 +177,8 @@ class SherpaTranscriber implements Transcriber {
         'at real-time pace');
     const chunkBytes = 3200;
     final pace = Stopwatch()..start();
-    for (var off = 0; off < pcm16.length; off += chunkBytes) {
+    _streaming = true;
+    for (var off = 0; _streaming && off < pcm16.length; off += chunkBytes) {
       final end =
           off + chunkBytes > pcm16.length ? pcm16.length : off + chunkBytes;
       _onAudio(Uint8List.sublistView(pcm16, off, end));
@@ -187,10 +189,12 @@ class SherpaTranscriber implements Transcriber {
       }
     }
     pace.stop();
+    _streaming = false;
   }
 
   @override
   Future<void> stop() async {
+    _streaming = false;
     await _stateSub?.cancel();
     _stateSub = null;
     paused.value = false;
