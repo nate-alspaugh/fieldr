@@ -511,6 +511,27 @@ void main() {
     });
   });
 
+  testWidgets('09 an order for a teammate ships to the note\'s business', (
+    tester,
+  ) async {
+    final task = (await tester.runAsync(() async {
+      final note = await visitNote();
+      await h.archive.directory.linkNote(note, businessId: riverside);
+      return addTask(
+        TaskKind.order,
+        person: 'Jordan Lee',
+        personId: jordan,
+        what: 'order drive tires',
+        why: '',
+        noteId: note,
+      );
+    }))!;
+    await open(tester, task);
+    final saved = (await tester.runAsync(() => reread(task)))!;
+    expect(saved.order!.shipTo, 'Riverside Freight Lines');
+    expect(saved.order!.teammateId, jordan);
+  });
+
   group('18 call', () {
     testWidgets('Call opens the dialer with the number; Called? marks it done; '
         'no chat button, no record-the-call', (tester) async {

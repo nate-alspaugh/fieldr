@@ -23,6 +23,7 @@ class TaskPageData {
     required this.person,
     required this.business,
     required this.note,
+    required this.noteBusiness,
     required this.repName,
     required this.orderTakers,
   });
@@ -31,6 +32,7 @@ class TaskPageData {
   final Person? person;
   final Business? business;
   final NoteDetail? note;
+  final Business? noteBusiness;
   final String repName;
   final List<Person> orderTakers;
 
@@ -59,6 +61,8 @@ class TaskPageData {
       person: person,
       business: business,
       note: note,
+      noteBusiness:
+          note == null ? null : await directory.businessOfNote(note.note.id),
       repName: (await book.repName())?.trim().isNotEmpty == true
           ? (await book.repName())!.trim()
           : 'Me',
@@ -435,7 +439,9 @@ class SendAs extends StatelessWidget {
       final on = channel == c;
       return Expanded(
         child: Tap(
-          onTap: on ? null : () => onChanged(c),
+          onTap: () {
+            if (!on) onChanged(c);
+          },
           label: label,
           child: AnimatedContainer(
             duration: motion(context, t.micro),
@@ -625,6 +631,7 @@ class DraftBoxState extends State<DraftBox> {
     final email = widget.channel == Channel.email;
     final plain = InputDecoration(
       isDense: true,
+      filled: false,
       border: InputBorder.none,
       contentPadding: EdgeInsets.zero,
       hintStyle: t.body.copyWith(color: t.faint),

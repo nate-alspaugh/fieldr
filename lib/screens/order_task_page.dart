@@ -53,7 +53,11 @@ class _OrderTaskPageState extends State<OrderTaskPage> {
         : takers.firstOrNull;
     final customer = person != null && !person.teammate;
     return OrderForm(
-      shipTo: data.business?.name ?? (customer ? person.company : ''),
+      shipTo:
+          data.business?.name ??
+          (customer && person.company.isNotEmpty
+              ? person.company
+              : data.noteBusiness?.name ?? ''),
       teammateId: teammate?.id,
     );
   }
