@@ -42,6 +42,21 @@ void main() {
   bool switchOn(WidgetTester tester) =>
       tester.widget<Switch>(find.byKey(const Key('cloud-switch'))).value;
 
+  Future<void> reveal(WidgetTester tester, Finder f) async {
+    await tester.scrollUntilVisible(
+      f,
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(SettingsScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.ensureVisible(f);
+    await tester.pump();
+  }
+
   group('Settings', () {
     testWidgets('the avatar on Today opens Settings', (tester) async {
       await h.book.setRepName('Nate');
@@ -50,12 +65,14 @@ void main() {
       await tester.tap(find.bySemanticsLabel('Settings'));
       await settle(tester);
       expect(find.byType(SettingsScreen), findsOneWidget);
+      await reveal(tester, find.text('Restore from a backup'));
       expect(find.text('Back up to Files'), findsOneWidget);
       expect(find.text('Restore from a backup'), findsOneWidget);
     });
 
     testWidgets('phone cloud backup is off by default', (tester) async {
       await show(tester, const SettingsScreen());
+      await reveal(tester, find.byKey(const Key('cloud-switch')));
       expect(switchOn(tester), isFalse);
       expect(find.textContaining('Off. Recordings and notes stay out of'), findsOneWidget);
       expect(h.cloud.turns, isEmpty);
@@ -63,6 +80,7 @@ void main() {
 
     testWidgets('the warning shows before cloud backup turns on', (tester) async {
       await show(tester, const SettingsScreen());
+      await reveal(tester, find.byKey(const Key('cloud-switch')));
       await tester.tap(find.byKey(const Key('cloud-switch')));
       await settle(tester);
 
@@ -87,6 +105,7 @@ void main() {
     testWidgets('turning cloud backup off needs no warning', (tester) async {
       h.cloud.on = true;
       await show(tester, const SettingsScreen());
+      await reveal(tester, find.byKey(const Key('cloud-switch')));
       await tester.tap(find.byKey(const Key('cloud-switch')));
       await settle(tester);
       expect(find.byKey(const Key('cloud-warning')), findsNothing);
@@ -115,6 +134,7 @@ void main() {
       });
       h.files.toPick = picked;
       await show(tester, const SettingsScreen());
+      await reveal(tester, find.byKey(const Key('cloud-switch')));
 
       await tester.tap(find.text('Restore from a backup'));
       await settle(tester);
@@ -133,6 +153,7 @@ void main() {
       final junk = File('${h.home.path}/junk.tar')..writeAsBytesSync(List.filled(2048, 1));
       h.files.toPick = junk;
       await show(tester, const SettingsScreen());
+      await reveal(tester, find.byKey(const Key('cloud-switch')));
       await tester.tap(find.text('Restore from a backup'));
       await settle(tester);
       await tester.tap(find.text('Choose backup file'));

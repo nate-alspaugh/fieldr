@@ -8,6 +8,7 @@ import 'model_readiness.dart';
 import 'note_book.dart';
 import 'note_playback.dart';
 import 'note_writers.dart';
+import 'phone_access.dart';
 import 'transcriber.dart';
 import 'whereabouts.dart';
 
@@ -25,6 +26,7 @@ class AppServices {
     this.files = const PlatformBackupFiles(),
     this.cloud = const PhoneCloudBackup(),
     this.whereabouts = const NoWhereabouts(),
+    this.access = const NoPhoneAccess(),
     CalendarSync? calendar,
     DateTime Function()? now,
   })  : now = now ?? DateTime.now,
@@ -43,6 +45,7 @@ class AppServices {
   final BackupFiles files;
   final CloudSwitch cloud;
   final Whereabouts whereabouts;
+  final PhoneAccess access;
   final CalendarSync calendar;
   final DateTime Function() now;
 

@@ -28,6 +28,7 @@ import 'note_book.dart';
 import 'note_playback.dart';
 import 'note_writers.dart';
 import 'people.dart';
+import 'phone_access.dart';
 import 'phone_calendar.dart';
 import 'screens/app_root.dart';
 import 'sherpa_transcriber.dart';
@@ -136,6 +137,7 @@ Future<AppServices> _services() async {
     noteWriter: GemmaNoteWriter(judge),
     topicWriter: GemmaTopicWriter(model, judge),
     whereabouts: const PhoneWhereabouts(),
+    access: const PermissionPhoneAccess(),
     calendar: calendar,
   );
 }

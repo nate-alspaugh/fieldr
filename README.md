@@ -21,9 +21,23 @@ flutter devices
 flutter run --release
 ```
 
-First launch shows setup: welcome, name, microphone, then "Download the AI now, on
-Wi-Fi?". The speech model and Gemma 4 E2B (about 2.6 GB) download in the background;
-Record shows "Getting ready… NN%" until they are in. After that, fully offline.
+First launch shows the welcome, then six setup steps:
+
+1. Your name and sign-off (the sign-off starts as your first name).
+2. Work email (only its domain is kept, to spot teammates), where your day starts
+   (typed, or "Use where I am now"), and work hours.
+3. One screen that asks for the microphone, contacts, calendar, location and
+   notifications together. Each one that is off shows what stops working, with
+   Try again, or Open settings once the phone stops asking.
+4. "Download now on Wi-Fi?". The speech model and Gemma 4 E2B (about 2.6 GB) download
+   in the background; Record shows "Getting ready… NN%" until they are in. After
+   that, fully offline.
+5. Contact sync.
+6. The calendar for visits.
+
+Tap the avatar on Your Day for Settings: profile, calendar, phone access (each
+permission's state, with the same Try again or Open settings), backup and phone cloud
+backup.
 
 ## Dev builds
 
@@ -34,7 +48,7 @@ Record shows "Getting ready… NN%" until they are in. After that, fully offline
 | `FN_MAC_REPLAYS=<n>` | the Mac replay run below |
 | `FN_FEED_WAV=<file>` | Record streams `<files>/<file>` (a copy of a saved clip) in place of the mic, for emulators whose mic hears nothing. Pause does nothing in this mode |
 | `FN_AUTO_NOTES=<a.wav,b.wav>` | skips setup, then records one note per listed clip copy in `<files>` on the default list through the real Recording and Summary screens, waits for the summary, and holds it `FN_AUTO_HOLD_SECONDS` (default 15). Logs the day and section each of the note's tasks landed on (`FNDAY`). Quits after the last one on a Mac |
-| `FN_CALENDAR=<name>` | on start, if no calendar is chosen yet and calendar access is already granted, picks the phone calendar with that name for visits. For test runs before Settings is reached |
+| `FN_CALENDAR=<name>` | on start, if no calendar is chosen yet and calendar access is already granted, picks the phone calendar with that name for visits. For test runs that skip setup |
 | `FN_WRONG_WEEKDAY=true` | with `FN_AUTO_NOTES`: shifts the weekday of every day the AI names by one, to show the app's weekday check flag it ("Check the day") |
 
 ## Mac test build (dev only, never shipped)
@@ -59,7 +73,8 @@ there first. The Mac build never downloads the AI model.
 ## iPhone smoke test (simulator on this Mac)
 
 `integration_test/iphone_smoke_test.dart` drives the app itself: splash, setup
-(welcome, name, microphone, "Download now"), New Note on the default list, Recording,
+(welcome, name, work, "Allow all", "Download now", "Skip for now" on contacts,
+"Finish setup"), New Note on the default list, Recording,
 Finish note, then Summary. Recording hears a copy of a saved clip through
 `FN_FEED_WAV`, not the mic. The test only reads that copy. It never opens your saved
 recordings.
@@ -70,7 +85,9 @@ APP=com.fieldnote.fieldNoteCapture
 xcrun simctl boot "$SIM"
 flutter build ios --simulator --debug
 xcrun simctl install "$SIM" build/ios/iphonesimulator/Runner.app
-xcrun simctl privacy "$SIM" grant microphone "$APP"
+for p in microphone contacts calendar location; do
+  xcrun simctl privacy "$SIM" grant $p "$APP"
+done
 FILES="$(xcrun simctl get_app_container "$SIM" "$APP" data)/Library/Application Support"
 mkdir -p "$FILES"
 cp "<a saved clip>.wav" "$FILES/smoke-clip.wav"
@@ -83,7 +100,9 @@ flutter test integration_test/iphone_smoke_test.dart -d "$SIM" \
 - `cp` makes a copy. Use any 16 kHz mono WAV the app saved, such as a note's
   `audio.wav` from the Mac test build's folder above. The copy goes in the app's files
   folder on the simulator, named `smoke-clip.wav`.
-- The microphone is granted up front because the test can't tap the system prompt.
+- The microphone, contacts, calendar and location are granted up front because the
+  test can't tap the system prompts. `simctl` can't grant notifications, so answer
+  that one prompt on the simulator screen (`open -a Simulator`) when setup asks.
 - `--no-uninstall` is required. Without it `flutter test` uninstalls the app when the
   test ends, which deletes every note, the clip copy and the AI model on that
   simulator.
@@ -97,12 +116,14 @@ flutter test integration_test/iphone_smoke_test.dart -d "$SIM" \
 ```
 lib/
 ├── main.dart                   startup: log, old-recording import, services, app
-├── screens/                    splash and setup, the 4 tabs, Your Day, Add to Your
+├── screens/                    splash, setup, Settings, the 4 tabs, Your Day, Add to Your
 │                               Day, Pick a Day, Nearest first, calendar choice,
 │                               task pages, New Note, Recording, Summary,
 │                               transcript, Entries, lists, topic by voice
 ├── widgets/parts.dart          the design's shared parts (rows, buttons, sheets)
 ├── app_services.dart           what every screen reads (store, speech, engine, player)
+├── profile.dart                name, sign-off, work domain, start, work hours
+├── phone_access.dart           the five phone permissions and their states
 ├── recording_session.dart      one note being recorded: checks, pause, calls, save
 ├── note_book.dart              lists, topics, note details, edits, undo log (database)
 ├── note_book_schema.dart       the step 3 tables

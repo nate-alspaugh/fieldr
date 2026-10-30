@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:field_note_capture/app_services.dart';
 import 'package:field_note_capture/model_readiness.dart';
-import 'package:field_note_capture/note_book.dart';
 import 'package:field_note_capture/note_models.dart';
 import 'package:field_note_capture/screens/app_root.dart';
 import 'package:field_note_capture/screens/entries_screen.dart';
@@ -14,7 +13,6 @@ import 'package:field_note_capture/screens/home_shell.dart';
 import 'package:field_note_capture/screens/list_editor_screen.dart';
 import 'package:field_note_capture/screens/new_note_screen.dart';
 import 'package:field_note_capture/screens/recording_screen.dart';
-import 'package:field_note_capture/screens/setup_flow.dart';
 import 'package:field_note_capture/screens/summary_screen.dart';
 import 'package:field_note_capture/screens/topic_voice_sheet.dart';
 import 'package:field_note_capture/screens/transcript_screen.dart';
@@ -80,52 +78,6 @@ void main() {
       await tester.tap(find.text('Entries'));
       await settle(tester);
       expect(find.text('Talking point lists'), findsOneWidget);
-    });
-  });
-
-  group('setup v1', () {
-    testWidgets('welcome, name, mic denied, then download later', (tester) async {
-      var done = false;
-      h.mic = MicAccess.denied;
-      await show(tester, SetupFlow(onDone: () => done = true));
-      await tester.tap(find.text('Get started'));
-      await settle(tester);
-      expect(find.text('What should we call you?'), findsOneWidget);
-      final cont = find.ancestor(of: find.text('Continue'), matching: find.byType(AnimatedOpacity));
-      expect(tester.widget<AnimatedOpacity>(cont).opacity, lessThan(1));
-      await tester.enterText(find.byKey(const Key('setup-name')), 'Nate');
-      await tester.pump();
-      await tester.tap(find.text('Continue'));
-      await settle(tester);
-      expect(await tester.runAsync(h.book.repName), 'Nate');
-      await tester.tap(find.text('Allow microphone'));
-      await settle(tester);
-      expect(find.textContaining('can’t record without the microphone'), findsOneWidget);
-      await tester.tap(find.text('Not now'));
-      await settle(tester);
-      expect(find.text('Download the AI now, on Wi-Fi?'), findsOneWidget);
-      await tester.tap(find.text('Later'));
-      await settle(tester);
-      expect(done, isTrue);
-      expect(await tester.runAsync(h.book.downloadChoice), DownloadChoice.later);
-      expect(h.readiness.state, Readiness.notStarted);
-    });
-
-    testWidgets('download now starts the background download', (tester) async {
-      var done = false;
-      await show(tester, SetupFlow(onDone: () => done = true));
-      await tester.tap(find.text('Get started'));
-      await settle(tester);
-      await tester.enterText(find.byKey(const Key('setup-name')), 'Nate');
-      await tester.pump();
-      await tester.tap(find.text('Continue'));
-      await settle(tester);
-      await tester.tap(find.text('Allow microphone'));
-      await settle(tester);
-      await tester.tap(find.text('Download now'));
-      await settle(tester);
-      expect(done, isTrue);
-      expect(h.readiness.state, Readiness.ready);
     });
   });
 

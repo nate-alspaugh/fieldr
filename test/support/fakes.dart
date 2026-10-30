@@ -20,6 +20,7 @@ import 'package:field_note_capture/note_book.dart';
 import 'package:field_note_capture/note_models.dart';
 import 'package:field_note_capture/note_playback.dart';
 import 'package:field_note_capture/note_writers.dart';
+import 'package:field_note_capture/phone_access.dart';
 import 'package:field_note_capture/spoken_timeline.dart';
 import 'package:field_note_capture/tasks.dart';
 import 'package:field_note_capture/transcriber.dart';
@@ -299,6 +300,30 @@ class FakeCloud implements CloudSwitch {
   }
 }
 
+class FakePhoneAccess implements PhoneAccess {
+  FakePhoneAccess({Map<Access, AccessState>? answers})
+      : answers = answers ?? {for (final a in Access.values) a: AccessState.allowed};
+
+  final Map<Access, AccessState> answers;
+  final Map<Access, AccessState> states = {
+    for (final a in Access.values) a: AccessState.notAsked,
+  };
+  final List<Access> asked = [];
+  int openedSettings = 0;
+
+  @override
+  Future<AccessState> state(Access access) async => states[access]!;
+
+  @override
+  Future<AccessState> ask(Access access) async {
+    asked.add(access);
+    return states[access] = answers[access]!;
+  }
+
+  @override
+  Future<void> openSettings() async => openedSettings++;
+}
+
 class Harness {
   Harness._(this.home, this.archive, this.book);
 
@@ -309,6 +334,7 @@ class Harness {
   final FakeAudioOut audio = FakeAudioOut();
   late final FakeBackupFiles files = FakeBackupFiles(home);
   final FakeCloud cloud = FakeCloud();
+  FakePhoneAccess access = FakePhoneAccess();
   late FakeEngine engine = FakeEngine();
   MicAccess mic = MicAccess.granted;
   Readiness startState = Readiness.ready;
@@ -354,6 +380,7 @@ class Harness {
         readPulled: (r) => readPulled(r),
         files: files,
         cloud: cloud,
+        access: access,
         now: () => now,
       );
 

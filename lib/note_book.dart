@@ -8,6 +8,8 @@ import 'coverage_checklist.dart';
 import 'entry_archive.dart';
 import 'live_tasks.dart';
 import 'note_models.dart';
+import 'profile.dart';
+import 'remembered.dart';
 import 'spoken_timeline.dart';
 import 'task_store.dart';
 import 'tasks.dart';
@@ -48,6 +50,70 @@ class NoteBook extends ChangeNotifier {
   Future<String?> repName() => _profile('name');
 
   Future<void> setRepName(String name) => _setProfile('name', name.trim());
+
+  Future<String> workDomain() async => await _profile('work_domain') ?? '';
+
+  Future<void> setWorkDomain(String domain) => _setProfile(
+      'work_domain', domain.trim().toLowerCase().replaceFirst('@', ''));
+
+  Future<Profile> profile() async {
+    final v = {
+      for (final r in await _db.query('profile'))
+        r['key']! as String: r['value']! as String,
+    };
+    return Profile(
+      name: v['name'] ?? '',
+      signOff: v['sign_off'] ?? '',
+      workDomain: v['work_domain'] ?? '',
+      startLabel: v['start_label'] ?? '',
+      hasStartSpot: double.tryParse(v['start_lat'] ?? '') != null,
+      hours: WorkHours(
+        start: ClockTime.parse(v['work_start'] ?? '') ?? WorkHours.defaultStart,
+        end: ClockTime.parse(v['work_end'] ?? '') ?? WorkHours.defaultEnd,
+      ),
+    );
+  }
+
+  Future<void> saveProfile(Profile profile) async {
+    await _db.transaction((txn) async {
+      for (final (key, value) in [
+        ('name', profile.name.trim()),
+        ('sign_off', profile.signOff.trim()),
+        ('work_domain', Profile.cleanDomain(profile.workDomain)),
+        ('work_start', profile.hours.start.toString()),
+        ('work_end', profile.hours.end.toString()),
+      ]) {
+        await txn.insert(
+          'profile',
+          {'key': key, 'value': value},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    });
+    notifyListeners();
+  }
+
+  Future<void> setStart(String label, {StartPlace? spot}) async {
+    if (spot != null) {
+      await archive.remembered.setStartPlace(
+        StartPlace(lat: spot.lat, lng: spot.lng, label: label.trim()),
+      );
+    } else {
+      await _db.transaction((txn) async {
+        await txn.delete(
+          'profile',
+          where: 'key IN (?, ?)',
+          whereArgs: ['start_lat', 'start_lng'],
+        );
+        await txn.insert(
+          'profile',
+          {'key': 'start_label', 'value': label.trim()},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      });
+    }
+    notifyListeners();
+  }
 
   Future<bool> setupDone() async => await _profile('setup_done') == 'yes';
 
