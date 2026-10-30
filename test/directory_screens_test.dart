@@ -10,6 +10,7 @@ import 'package:field_note_capture/screens/client_screen.dart';
 import 'package:field_note_capture/screens/contact_screen.dart';
 import 'package:field_note_capture/screens/contact_sync.dart';
 import 'package:field_note_capture/screens/directory_screen.dart';
+import 'package:field_note_capture/screens/settings_screen.dart';
 import 'package:field_note_capture/screens/summary_screen.dart';
 import 'package:field_note_capture/tasks.dart';
 import 'package:field_note_capture/widgets/parts.dart';
@@ -501,5 +502,34 @@ void main() {
     final task = (await tester.runAsync(
         () => h.archive.tasks.openTasks(today: h.now, now: h.now)))!.single;
     expect(task.personId, karen.id);
+  });
+
+  testWidgets('Settings: add from phone, push, and retry when contacts are off',
+      (tester) async {
+    h.contacts
+      ..state = ContactsAccess.denied
+      ..afterAsk = ContactsAccess.denied;
+    await show(tester, const SettingsScreen());
+    expect(find.text('Contacts'), findsOneWidget);
+    expect(find.text('Add from phone contacts'), findsOneWidget);
+    expect(find.text('Push to phone contacts'), findsOneWidget);
+    expect(find.text('Retry contact access'), findsOneWidget);
+    await tester.tap(find.text('Retry contact access'));
+    await settle(tester);
+    expect(h.contacts.asked, 1);
+    expect(find.text('Retry contact access'), findsOneWidget);
+
+    h.contacts.afterAsk = ContactsAccess.granted;
+    h.contacts.contacts.add(phone('p1', 'Ana Alvarez', company: 'Riverside Freight Lines'));
+    await tester.tap(find.text('Add from phone contacts'));
+    await settle(tester);
+    expect(find.text('Who do you work with?'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Close'));
+    await settle(tester);
+    expect(find.text('Retry contact access'), findsNothing);
+
+    await tester.tap(find.text('Push to phone contacts'));
+    await settle(tester);
+    expect(find.text('Your phone’s contacts already match the Directory'), findsOneWidget);
   });
 }
