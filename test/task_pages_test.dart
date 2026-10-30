@@ -33,9 +33,8 @@ void main() {
   const orderDraft =
       'ITEM: drive tires | WORDS: drive tires\n'
       'QTY: 8 | WORDS: eight more\n'
-      'NEEDED BY: Mon Dec 1 | WORDS: before winter\n'
-      'MESSAGE: Hi Jordan, can you put in an order for Riverside Freight Lines?\n'
-      '• drive tires, qty 8\nThanks! — Nate';
+      'SHIP TO: - | WORDS: -\n'
+      'NEEDED BY: Mon Dec 1 | WORDS: before winter';
 
   String reply(String prompt) {
     if (prompt.contains('Rewrite it to be')) return shorter;
@@ -461,8 +460,12 @@ void main() {
           .widget<TextField>(find.byKey(const Key('draft-body')))
           .controller!
           .text;
-      expect(body, startsWith('Hi Jordan, can you put in an order'));
-      expect(body, isNot(contains('NEEDED BY')));
+      expect(
+        body,
+        'Hi Jordan, can you put in an order for Riverside Freight Lines?\n\n'
+        '• Drive tires, qty 8\n• Ship to Riverside Freight Lines\n\n'
+        'Thanks! — Nate',
+      );
 
       final saved = (await tester.runAsync(() => reread(task)))!;
       expect(saved.order!.item, 'drive tires');
@@ -484,11 +487,48 @@ void main() {
       expect(find.text('Sent?'), findsOneWidget);
     });
 
+    testWidgets('editing a field updates the draft without a new AI call', (
+      tester,
+    ) async {
+      final writer = h.drafts as FakeDraftWriter;
+      final task = (await tester.runAsync(
+        () async => addTask(
+          TaskKind.order,
+          person: 'Jordan Lee',
+          personId: jordan,
+          what: 'order drive tires',
+          why: '',
+          quote: 'they will need eight more drive tires',
+          noteId: await visitNote(),
+        ),
+      ))!;
+      await open(tester, task);
+      expect(writer.prompts, hasLength(1));
+      await tester.tap(find.byKey(const Key('order-neededBy')));
+      await settle(tester);
+      await tester.enterText(
+        find.byKey(const Key('order-sheet-ship')),
+        'Oakwood Yard',
+      );
+      await tester.tap(find.byKey(const Key('order-sheet-save')));
+      await settle(tester);
+      expect(writer.prompts, hasLength(1));
+      final body = tester
+          .widget<TextField>(find.byKey(const Key('draft-body')))
+          .controller!
+          .text;
+      expect(body, contains('• Ship to Oakwood Yard'));
+      final saved = (await tester.runAsync(() => reread(task)))!;
+      expect(saved.order!.shipTo, 'Oakwood Yard');
+      expect(saved.draft!.edited, isFalse);
+      expect(saved.draft!.body, body);
+    });
+
     testWidgets('nothing said leaves every field to Add', (tester) async {
       (h.drafts as FakeDraftWriter).reply = (_) =>
           'ITEM: 11R22.5 drive tires | WORDS: 11R22.5 drive tires\n'
-          'QTY: - | WORDS: -\nNEEDED BY: Mon Dec 1 | WORDS: Mon, Dec 1\n'
-          'MESSAGE: Hi Jordan, can you put in an order?\nThanks! — Nate';
+          'QTY: - | WORDS: -\nSHIP TO: Riverside | WORDS: riverside\n'
+          'NEEDED BY: Mon Dec 1 | WORDS: Mon, Dec 1';
       final task = (await tester.runAsync(
         () => addTask(
           TaskKind.order,

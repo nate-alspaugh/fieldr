@@ -102,23 +102,28 @@ class _OrderTaskPageState extends State<OrderTaskPage> {
     ].join('\n');
   }
 
-  String _subject(OrderForm form) {
-    final what = form.shipTo.isNotEmpty ? form.shipTo : form.item;
-    return what.isEmpty ? 'Order' : 'Order for $what';
-  }
+  TaskDraft _compose(OrderForm form, Channel channel) => TaskDraft(
+    channel: channel,
+    subject: channel == Channel.email ? OrderDrafts.subject(form) : '',
+    body: OrderDrafts.body(
+      form,
+      to: _teammate?.name ?? '',
+      from: _data!.repName,
+    ),
+  );
 
   Future<void> _write({required bool readFields}) async {
     final data = _data!;
     final services = Services.of(context);
     final channel = _channel;
     final known = _form;
+    if (!readFields) {
+      await _session!.replace(_compose(known, channel));
+      return;
+    }
     final saidOn = data.note?.note.createdAt ?? data.task.createdAt;
-    OrderReply read(String raw) => DraftReplies.order(
-      raw,
-      source: readFields ? _source : '',
-      saidOn: saidOn,
-      known: known,
-    );
+    OrderReply read(String raw) =>
+        DraftReplies.order(raw, source: _source, saidOn: saidOn, known: known);
     final raw = await _session!.write(
       prompt: DraftPrompts.order(
         DraftFacts(
@@ -128,25 +133,16 @@ class _OrderTaskPageState extends State<OrderTaskPage> {
           today: services.now(),
           notePoints: data.notePoints,
           saidAt: saidOn,
-          shipTo: known.shipTo,
         ),
-        channel,
-        known,
       ),
       maxTokens: DraftPrompts.orderTokens,
       parse: (raw) {
-        final reply = read(raw);
-        if (readFields && mounted && reply.form != _form) {
-          setState(() => _form = reply.form);
-        }
-        return TaskDraft(
-          channel: channel,
-          subject: channel == Channel.email ? _subject(reply.form) : '',
-          body: reply.body,
-        );
+        final form = read(raw).form;
+        if (mounted && form != _form) setState(() => _form = form);
+        return _compose(form, channel);
       },
     );
-    if (raw == null || !readFields) return;
+    if (raw == null) return;
     final form = read(raw).form;
     if (mounted) setState(() => _form = form);
     await services.book.saveOrder(widget.taskId, form);
@@ -218,11 +214,10 @@ class _OrderTaskPageState extends State<OrderTaskPage> {
     final draft = _session!.draft;
     setState(() => _channel = next);
     if (draft == null) return;
-    await _session!.edit(
+    await _session!.replace(
       draft.copyWith(
         channel: next,
-        subject: next == Channel.email ? _subject(_form) : '',
-        edited: draft.edited,
+        subject: next == Channel.email ? OrderDrafts.subject(_form) : '',
       ),
     );
   }
@@ -236,7 +231,7 @@ class _OrderTaskPageState extends State<OrderTaskPage> {
     final opened = await services.openUri(
       HandOff.forDraft(
         draft.channel == Channel.email && draft.subject.isEmpty
-            ? draft.copyWith(subject: _subject(_form))
+            ? draft.copyWith(subject: OrderDrafts.subject(_form))
             : draft,
         phone: teammate?.phone ?? '',
         email: teammate?.email ?? '',

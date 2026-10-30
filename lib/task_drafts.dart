@@ -38,17 +38,23 @@ class DraftFacts {
   final DateTime? saidAt;
   final String shipTo;
 
-  String get toName => to?.name ?? task.person ?? 'them';
+  String get toName => to?.name ?? task.person ?? '';
 
   String get firstName => toName.trim().split(RegExp(r'\s+')).first;
 
+  String get hi => firstName.isEmpty ? 'Hi,' : 'Hi $firstName,';
+
   String get signOff => repName.trim().split(RegExp(r'\s+')).first;
+
+  String get _rep => repName.trim().isEmpty
+      ? 'A field sales rep'
+      : 'A field sales rep named ${repName.trim()}';
 
   String get said => [for (final s in task.sources) s.quote].join(' … ');
 
   String get _who {
     final p = to;
-    if (p == null) return toName;
+    if (p == null) return toName.isEmpty ? 'a customer' : toName;
     if (p.teammate) return '${p.name}, a teammate';
     final at = [
       if (p.role.isNotEmpty) p.role,
@@ -72,21 +78,25 @@ class DraftPrompts {
   DraftPrompts._();
 
   static const int messageTokens = 220;
-  static const int orderTokens = 240;
+  static const int orderTokens = 120;
 
   static String message(DraftFacts f, Channel channel) {
     final kind = channel == Channel.email ? 'an email' : 'a text message';
+    final end = f.signOff.isEmpty
+        ? ''
+        : channel == Channel.email
+        ? ' and end it with "${f.signOff}" on its own line'
+        : ' and end with "— ${f.signOff}"';
     final shape = channel == Channel.email
         ? 'Answer with a first line "SUBJECT: " and a short subject, then the '
-              'email body. Start the body with "Hi ${f.firstName}," and end it '
-              'with "${f.signOff}" on its own line. Keep it under 90 words.'
+              'email body. Start the body with "${f.hi}"$end. Keep it under 90 words.'
         : 'Answer with only the text message: 1 to 3 short sentences, starting '
-              '"Hi ${f.firstName}," and ending "— ${f.signOff}".';
+              '"${f.hi}"$end.';
     return '''
-A field sales rep named ${f.repName} needs to send $kind to ${f._who}.
+${f._rep} needs to send $kind to ${f._who}.
 ${f._context}
 
-Write $kind in the rep's voice, in the first person, using only the facts above. Never make up prices, dates, numbers or promises.
+Write the $kind the rep sends to do this task, in the rep's voice, in the first person. Do the task in the message itself; do not say you will do it later. Use only the facts above. Never make up prices, dates, numbers or promises.
 $shape''';
   }
 
@@ -108,30 +118,61 @@ Rewrite it to be ${tone.ask}. Keep every name, date, number and fact. Do not add
 $shape''';
   }
 
-  static String order(DraftFacts f, Channel channel, OrderForm known) {
+  static String order(DraftFacts f) {
     final days = TaskCalendar(f.saidAt ?? f.today, length: 60);
-    final greeting =
-        'Hi ${f.firstName}, can you put in an order'
-        '${f.shipTo.isEmpty ? '' : ' for ${f.shipTo}'}?';
     return '''
-A field sales rep named ${f.repName} needs a teammate, ${f._who}, to place an order.
+${f._rep} needs a teammate to place an order.
 ${f._context}
 The rep said this on ${TaskCalendar.label(days.today)}.
 
-First fill in the order using only the rep's own words. Answer these three lines, and write - for anything the rep did not say:
+Fill in the order using only the rep's own words. Answer exactly these four lines, and write - for anything the rep did not say:
 ITEM: what to order | WORDS: the rep's exact words
 QTY: how many | WORDS: the rep's exact words
-NEEDED BY: the date as "Mon Nov 3" | WORDS: the rep's exact words
-Then write a line "MESSAGE:" and ${channel == Channel.email ? 'a short email' : 'a short text'} to ${f.firstName}. Start with "$greeting", list only the filled-in lines as "• ...", and end with "Thanks! — ${f.signOff}".''';
+SHIP TO: the customer or place it goes to | WORDS: the rep's exact words
+NEEDED BY: the day | WORDS: the rep's exact words''';
+  }
+}
+
+class OrderDrafts {
+  OrderDrafts._();
+
+  static String body(
+    OrderForm form, {
+    required String to,
+    required String from,
+  }) {
+    final first = to.trim().split(RegExp(r'\s+')).first;
+    final what = [
+      if (form.item.isNotEmpty) form.item,
+      if (form.qty.isNotEmpty)
+        form.item.isEmpty ? 'Qty ${form.qty}' : 'qty ${form.qty}',
+    ].join(', ');
+    final lines = [
+      if (what.isNotEmpty) '• ${what[0].toUpperCase()}${what.substring(1)}',
+      if (form.shipTo.isNotEmpty) '• Ship to ${form.shipTo}',
+      if (form.neededBy != null)
+        '• Needed by ${form.text(OrderField.neededBy)}',
+    ];
+    final sign = from.trim().split(RegExp(r'\s+')).first;
+    return [
+      '${first.isEmpty ? 'Hi' : 'Hi $first'}, can you put in an order'
+          '${form.shipTo.isEmpty ? '' : ' for ${form.shipTo}'}?',
+      if (lines.isNotEmpty) lines.join('\n'),
+      sign.isEmpty ? 'Thanks!' : 'Thanks! — $sign',
+    ].join('\n\n');
+  }
+
+  static String subject(OrderForm form) {
+    final what = form.shipTo.isNotEmpty ? form.shipTo : form.item;
+    return what.isEmpty ? 'Order' : 'Order for $what';
   }
 }
 
 @immutable
 class OrderReply {
-  const OrderReply({required this.form, required this.body});
+  const OrderReply({required this.form});
 
   final OrderForm form;
-  final String body;
 }
 
 class DraftReplies {
@@ -173,12 +214,7 @@ class DraftReplies {
   }
 
   static final RegExp _orderLine = RegExp(
-    r'^\s*[-*•]?\s*(ITEM|QTY|QUANTITY|NEEDED BY)\s*:(.*)$',
-    caseSensitive: false,
-  );
-
-  static final RegExp _message = RegExp(
-    r'^\s*\**\s*message\s*:\**\s*(.*)$',
+    r'^\s*[-*•]?\s*(ITEM|QTY|QUANTITY|SHIP TO|NEEDED BY)\s*:(.*)$',
     caseSensitive: false,
   );
 
@@ -188,39 +224,31 @@ class DraftReplies {
     required DateTime saidOn,
     required OrderForm known,
   }) {
-    final text = _tidy(raw);
-    final lines = text.split('\n');
-    final at = lines.indexWhere((l) => _message.hasMatch(l));
-    final head = at < 0 ? lines : lines.sublist(0, at);
-    final body = at < 0
-        ? ''
-        : [
-            _message.firstMatch(lines[at])!.group(1)!,
-            ...lines.sublist(at + 1),
-          ].join('\n').trim();
     var form = known;
     final days = TaskCalendar(saidOn, length: 60);
-    for (final line in head) {
+    for (final line in _tidy(raw).split('\n')) {
       final m = _orderLine.firstMatch(line);
       if (m == null) continue;
       final said = _said(m.group(2)!, source);
       if (said == null) continue;
       switch (m.group(1)!.toUpperCase()) {
         case 'ITEM':
-          if (form.item.isEmpty) form = form.copyWith(item: said);
+          if (form.item.isEmpty) form = form.copyWith(item: said.value);
         case 'QTY' || 'QUANTITY':
-          if (form.qty.isEmpty) form = form.copyWith(qty: said);
+          if (form.qty.isEmpty) form = form.copyWith(qty: said.value);
+        case 'SHIP TO':
+          if (form.shipTo.isEmpty) form = form.copyWith(shipTo: said.value);
         case 'NEEDED BY':
-          final day = days.pick(said).date;
+          final day = days.pick(said.words).date ?? days.pick(said.value).date;
           if (form.neededBy == null && day != null) {
             form = form.copyWith(neededBy: () => day);
           }
       }
     }
-    return OrderReply(form: form, body: _unquote(body));
+    return OrderReply(form: form);
   }
 
-  static String? _said(String field, String source) {
+  static ({String value, String words})? _said(String field, String source) {
     final parts = field.split('|');
     final value = parts.first.trim();
     if (value.isEmpty || value == '-' || value.toLowerCase() == 'none') {
@@ -238,8 +266,9 @@ class DraftReplies {
         .replaceAll('"', '')
         .trim();
     if (words.isEmpty || words == '-') return null;
-    if (Quotes.verbatimFrom(words, source) == null) return null;
-    return value;
+    final exact = Quotes.verbatimFrom(words, source);
+    if (exact == null) return null;
+    return (value: value, words: exact);
   }
 }
 
@@ -382,13 +411,15 @@ class DraftSession extends ChangeNotifier {
     }
   }
 
-  Future<void> edit(TaskDraft next) async {
+  Future<void> edit(TaskDraft next) => replace(next.copyWith(edited: true));
+
+  Future<void> replace(TaskDraft next) async {
     _runs++;
     _tone = null;
-    _draft = next.copyWith(edited: true);
+    _draft = next;
     _state = DraftState.ready;
     _changed();
-    await save(_draft!);
+    await save(next);
   }
 
   @override

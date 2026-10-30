@@ -49,34 +49,93 @@ void main() {
   test('an order keeps only the fields the rep said, word for word', () {
     const said =
         "i'll be delivering an order over there next tuesday "
-        'based off of thirteen new tires';
+        'based off of thirteen new tires for vanessa trucking';
     final reply = DraftReplies.order(
       'ITEM: 11R22.5 drive tires | WORDS: 11R22.5 drive tires\n'
       'QTY: 13 | WORDS: thirteen new tires\n'
-      'NEEDED BY: Tue Nov 3 | WORDS: next tuesday\n'
-      'MESSAGE: Hi Jordan, can you put in an order?\n• 13 tires\nThanks! — Nate',
+      'SHIP TO: Vanessa Trucking | WORDS: "vanessa trucking"\n'
+      'NEEDED BY: Tue Nov 3 | WORDS: next tuesday',
       source: said,
       saidOn: thursday,
-      known: const OrderForm(shipTo: 'Riverside Freight Lines'),
+      known: OrderForm.blank,
     );
     expect(reply.form.item, '', reason: '11R22.5 was never said');
     expect(reply.form.qty, '13');
+    expect(reply.form.shipTo, 'Vanessa Trucking');
     expect(reply.form.neededBy, DateTime(2026, 11, 3));
-    expect(reply.form.shipTo, 'Riverside Freight Lines');
-    expect(reply.body, startsWith('Hi Jordan, can you put in an order?'));
+  });
+
+  test('a said weekday wins over a wrong date the AI wrote', () {
+    final reply = DraftReplies.order(
+      'ITEM: thirteen new steer tires | WORDS: "thirteen new steer tires"\n'
+      'NEEDED BY: Mon Nov 3 | WORDS: "by monday"',
+      source:
+          'bob ordered thirteen new steer tires steve needs it in by monday',
+      saidOn: thursday,
+      known: const OrderForm(shipTo: 'Vanessa Trucking'),
+    );
+    expect(reply.form.neededBy, DateTime(2026, 11, 2));
+    expect(reply.form.shipTo, 'Vanessa Trucking');
   });
 
   test('an order line the rep never said stays blank', () {
     final reply = DraftReplies.order(
-      'ITEM: - | WORDS: -\nQTY: 8 | WORDS: -\nNEEDED BY: Mon Dec 1 | WORDS: monday\nMESSAGE: Hi',
-      source: 'order drive tires for riverside',
+      'ITEM: - | WORDS: -\nQTY: 8 | WORDS: -\nSHIP TO: Riverside | WORDS: riverside\n'
+      'NEEDED BY: Mon Dec 1 | WORDS: monday',
+      source: 'order drive tires',
       saidOn: thursday,
       known: OrderForm.blank,
     );
-    expect(reply.form.item, '');
-    expect(reply.form.qty, '');
-    expect(reply.form.neededBy, isNull);
     expect(OrderField.values.where(reply.form.said), isEmpty);
+  });
+
+  test('the order message lists only the fields that are filled in', () {
+    final full = OrderDrafts.body(
+      OrderForm(
+        item: 'drive tires',
+        qty: '8',
+        shipTo: 'Riverside Freight Lines',
+        neededBy: DateTime(2026, 11, 3),
+      ),
+      to: 'Jordan Lee',
+      from: 'Nate Alspaugh',
+    );
+    expect(
+      full,
+      'Hi Jordan, can you put in an order for Riverside Freight Lines?\n\n'
+      '• Drive tires, qty 8\n• Ship to Riverside Freight Lines\n'
+      '• Needed by Tue Nov 3\n\nThanks! — Nate',
+    );
+    final bare = OrderDrafts.body(OrderForm.blank, to: '', from: '');
+    expect(bare, 'Hi, can you put in an order?\n\nThanks!');
+    expect(bare, isNot(contains('WORDS')));
+    expect(
+      OrderDrafts.subject(const OrderForm(item: 'filters')),
+      'Order for filters',
+    );
+  });
+
+  test('no person and no rep name leave no made-up names', () {
+    final noOne = PulledTask(
+      ref: 'T1',
+      kind: TaskKind.message,
+      checkOnIt: false,
+      day: DateTime(2026, 10, 30),
+      bucket: TimeBucket.none,
+      channel: Channel.text,
+      what: 'confirm the delivery window',
+      why: '',
+      createdAt: thursday,
+      sources: const [],
+    );
+    final prompt = DraftPrompts.message(
+      DraftFacts(task: noOne, to: null, repName: '', today: thursday),
+      Channel.text,
+    );
+    expect(prompt, contains('starting "Hi,"'));
+    expect(prompt, isNot(contains('them')));
+    expect(prompt, isNot(contains('— ')));
+    expect(prompt, startsWith('A field sales rep needs'));
   });
 
   test('the message prompt names the person, the task and the sign-off', () {
