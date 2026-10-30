@@ -32,17 +32,18 @@ class DevicePlaces implements Places {
   final bool gpsOff;
 
   static const Duration fixWithin = Duration(seconds: 12);
+  static const Duration lookupWithin = Duration(seconds: 10);
 
   @override
   Future<MapSpot?> lookup(String address) async {
     if (lookupOff || address.trim().isEmpty) return null;
     try {
       final coder = geo.Geocoding();
-      if (!await coder.isPresent()) {
+      if (!await coder.isPresent().timeout(lookupWithin)) {
         DiagLog.line('FNPLACE lookup missing on this phone');
         return null;
       }
-      final hits = await coder.locationFromAddress(address);
+      final hits = await coder.locationFromAddress(address).timeout(lookupWithin);
       final hit = hits.firstOrNull;
       DiagLog.line('FNPLACE lookup hits=${hits.length}');
       return hit == null

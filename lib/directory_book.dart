@@ -339,6 +339,7 @@ class DirectoryBook {
   Future<MapSpot?> pinHere(Business b) async {
     final spot = await places.here(SpotSource.pin);
     if (spot != null) {
+      _here = spot;
       await store.setSpot(b.id!, spot);
       book.changed();
     }

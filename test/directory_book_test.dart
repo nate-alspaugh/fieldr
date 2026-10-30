@@ -186,7 +186,6 @@ void main() {
     h.places.gps = const MapSpot(lat: 39.7, lng: -105, source: SpotSource.visit);
     expect((await h.directory.pinHere(b))!.source, SpotSource.pin);
     expect((await h.archive.directory.business(id))!.spot!.source, SpotSource.pin);
-    await h.directory.locateRep();
     final view = await h.directory.view();
     expect(view.milesTo(view.businesses.single), '0.0 mi');
   });
