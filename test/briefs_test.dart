@@ -301,6 +301,7 @@ void main() {
       final empty =
           EndOfDayBrief.build(now: evening, today: const [], clients: clients);
       expect(empty.headline, 'That’s a wrap.');
+      expect(empty.doneLine, 'Nothing was planned today');
       expect(empty.topicsLine, isNull);
     });
 
@@ -390,6 +391,17 @@ void main() {
       expect(
           BriefGate.upcoming(now: morning, times: const BriefTimes(on: false)),
           isEmpty);
+    });
+
+    test('the schedule is in time order even when the morning time is later',
+        () {
+      final at = BriefGate.upcoming(
+        now: DateTime(2026, 10, 29, 9),
+        times: const BriefTimes(
+            morning: ClockTime(21, 40), endOfDay: ClockTime(21, 38)),
+        days: 1,
+      );
+      expect([for (final a in at) a.kind], [BriefKind.endOfDay, BriefKind.morning]);
     });
 
     test('notifications go at the set times for the next week, never in the past',

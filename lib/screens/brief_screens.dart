@@ -462,16 +462,18 @@ class _EndOfDayScreenState extends State<EndOfDayScreen> {
           ),
           child: Row(
             children: [
-              ScoreRing(
-                covered: brief.done,
-                total: brief.total,
-                size: 88,
-                stroke: 8,
-                textSize: 26,
-                track: t.inkTile,
-                ink: t.onInk,
-              ),
-              SizedBox(width: t.s20),
+              if (brief.total > 0) ...[
+                ScoreRing(
+                  covered: brief.done,
+                  total: brief.total,
+                  size: 88,
+                  stroke: 8,
+                  textSize: 26,
+                  track: t.inkTile,
+                  ink: t.onInk,
+                ),
+                SizedBox(width: t.s20),
+              ],
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

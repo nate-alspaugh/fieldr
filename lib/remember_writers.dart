@@ -49,13 +49,13 @@ Below is a speech-to-text recap of a customer visit, spoken by a field sales rep
 {{recap}}
 """
 
-The people and company in this recap:
+People and companies this recap may be about:
 {{subjects}}
 
 Already worth remembering:
 {{known}}
 
-List new facts worth remembering for the next visit: how someone likes to work, what they decide or schedule, their situation or plans. Leave out tasks to do, and anything already listed. Answer with one line per fact:
+List new facts worth remembering for the next visit: how someone likes to work, what they decide or schedule, their situation or plans. Use only someone the recap is really about, and skip a fact that fits no one listed. Leave out tasks to do, and anything already listed. Answer with one line per fact:
 FACT: S1 | the fact in under 10 words | words: the exact words from the recap that say it
 Write at most 4 lines. If there is nothing new, write NONE.''';
 
@@ -288,6 +288,15 @@ class FactKeeper extends ChangeNotifier {
       if (item.kind == PulledKind.contact) {
         final p = personNamed(item.title, clients.people);
         if (p?.id != null) peopleIds.add(p!.id!);
+      }
+    }
+    final transcript = detail?.transcript ?? '';
+    if (transcript.trim().isNotEmpty) {
+      for (final p in NameShortlist.build(
+        directory: clients.people.toList(),
+        transcript: transcript,
+      )) {
+        if (!p.teammate && p.id != null) peopleIds.add(p.id!);
       }
     }
     for (final id in peopleIds) {

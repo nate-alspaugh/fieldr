@@ -47,6 +47,17 @@ class ClientNotes {
       add(row['person_id'] as int?, row['business_id'] as int?,
           row['done_note']! as String);
     }
+    for (final row in await db.rawQuery(
+        'SELECT s.note_id, t.person_id, t.business_id FROM task_sources s '
+        'JOIN tasks t ON t.id = s.task_id')) {
+      add(row['person_id'] as int?, row['business_id'] as int?,
+          row['note_id']! as String);
+    }
+    for (final row in await db.query('facts',
+        columns: ['note_id', 'person_id', 'business_id'])) {
+      add(row['person_id'] as int?, row['business_id'] as int?,
+          row['note_id']! as String);
+    }
     for (final row in await db.query('pulled_items',
         columns: ['note_id', 'title'],
         where: "kind = 'company' AND undone_at IS NULL")) {

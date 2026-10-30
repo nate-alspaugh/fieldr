@@ -353,7 +353,8 @@ class EndOfDayBrief {
   final List<BriefLine> tryTomorrow;
   final List<PulledTask> stillOpen;
 
-  String get doneLine => '$done of $total done';
+  String get doneLine =>
+      total == 0 ? 'Nothing was planned today' : '$done of $total done';
 
   String? get topicsLine => topics.total == 0
       ? null
@@ -507,6 +508,6 @@ class BriefGate {
         if (at.isAfter(now)) out.add((kind: kind, at: at));
       }
     }
-    return out;
+    return out..sort((a, b) => a.at.compareTo(b.at));
   }
 }

@@ -173,8 +173,7 @@ class DevAutoNotes {
       final view = WidgetsBinding.instance.renderViews.first;
       final layer = view.debugLayer! as OffsetLayer;
       final image = await layer.toImage(
-        Offset.zero & view.size,
-        pixelRatio: view.flutterView.devicePixelRatio,
+        Offset.zero & view.flutterView.physicalSize,
       );
       final png = await image.toByteData(format: ui.ImageByteFormat.png);
       await File(path).writeAsBytes(png!.buffer.asUint8List());

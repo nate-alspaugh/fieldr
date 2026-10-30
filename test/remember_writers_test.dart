@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'package:field_note_capture/client_notes.dart';
+import 'package:field_note_capture/clients.dart';
 import 'package:field_note_capture/directory.dart';
 import 'package:field_note_capture/entry_archive.dart';
 import 'package:field_note_capture/note_book.dart';
@@ -11,6 +13,7 @@ import 'package:field_note_capture/note_models.dart';
 import 'package:field_note_capture/people.dart';
 import 'package:field_note_capture/remember_writers.dart';
 import 'package:field_note_capture/remembered.dart';
+import 'package:field_note_capture/tasks.dart';
 
 class ScriptedFacts implements FactWriter {
   ScriptedFacts(this.replies);
@@ -150,8 +153,24 @@ void main() {
     keeper.dispose();
   });
 
+  test('a note with no links offers the AI the people whose names sound '
+      'alike, and the AI picks', () async {
+    final noteId = await note(1,
+        transcript: 'stopped by and talked with caren about the tire work',
+        pulled: const []);
+    final writer = ScriptedFacts(
+        ['FACT: S1 | schedules the tire work | words: about the tire work']);
+    final keeper = FactKeeper(book: book, writer: writer, now: () => thursday);
+    await keeper.wake();
+    expect(writer.prompts.single, contains('S1 Karen Liu'));
+    expect((await archive.remembered.about(personId: karen)).single.noteId,
+        noteId);
+    keeper.dispose();
+  });
+
   test('a note about nobody known is marked done without asking the AI', () async {
-    final noteId = await note(1, pulled: const []);
+    final noteId = await note(1,
+        transcript: 'filed my mileage report', pulled: const []);
     final writer = ScriptedFacts([]);
     final keeper = FactKeeper(book: book, writer: writer, now: () => thursday);
     await keeper.wake();
@@ -205,6 +224,33 @@ void main() {
       pulled: const [],
     );
     expect(await archive.remembered.notesWaiting(), isEmpty);
+  });
+
+  test('a note that made a task for someone counts as their client\'s note',
+      () async {
+    final noteId = await note(1, transcript: 'call karen', pulled: const []);
+    await archive.tasks.saveNote(noteId, [
+      PulledTask(
+        ref: 'T1',
+        kind: TaskKind.call,
+        checkOnIt: false,
+        person: 'Karen Liu',
+        personId: karen,
+        day: thursday,
+        bucket: TimeBucket.none,
+        what: 'tire schedule',
+        why: '',
+        createdAt: thursday,
+        sources: const [TaskSource(quote: 'call karen')],
+      ),
+    ]);
+    final clients = ClientIndex(
+      people: await archive.directory.people(),
+      businesses: await archive.directory.businesses(),
+    );
+    final notes = await ClientNotes.load(book, clients);
+    expect([for (final n in notes.ofBusiness(riverside)) n.id], [noteId]);
+    expect([for (final n in notes.ofPerson(karen)) n.id], [noteId]);
   });
 
   test('tips parse into a kind, a short title and one sentence', () {
