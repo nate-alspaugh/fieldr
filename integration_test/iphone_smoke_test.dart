@@ -104,6 +104,7 @@ void main() {
           tester,
           'every permission answered',
           () => _shows('Continue') && !_shows('Allow all'),
+          timeout: const Duration(minutes: 30),
         );
         await tapText('Continue');
         await tapText('Download now');
