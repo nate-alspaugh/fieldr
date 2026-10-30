@@ -148,7 +148,7 @@ lib/
 ├── phone_calendar.dart         the phone's calendar (Android and iPhone)
 ├── nearest_order.dart          Nearest first: order, new times, miles saved
 ├── visit_places.dart           a visit's business, address and map position
-├── whereabouts.dart            where the phone is; Directions in the Maps app
+├── whereabouts.dart            where the phone is, for miles and Nearest first
 ├── say_a_task.dart             "Hold and say it": one sentence through the task check
 ├── engine_choice.dart          which engine the app runs
 ├── judge_model.dart            loads Gemma 4 E2B on the device

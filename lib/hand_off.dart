@@ -40,13 +40,21 @@ class HandOff {
 
   static Uri emailTo(String to) => Uri.parse('mailto:${Uri.encodeFull(to.trim())}');
 
-  static Uri directions(Business b, {required bool apple}) {
-    final spot = b.spot;
-    final where = spot == null ? b.address : '${spot.lat},${spot.lng}';
-    if (apple) return Uri.https('maps.apple.com', '/', {'daddr': where});
+  static bool get apple =>
+      defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.macOS;
+
+  static Uri? directions({
+    required String name,
+    MapSpot? spot,
+    String address = '',
+  }) {
+    final where = spot == null ? address.trim() : '${spot.lat},${spot.lng}';
+    if (where.isEmpty) return null;
+    if (apple) return Uri.https('maps.apple.com', '/', {'daddr': where, 'q': name});
     return Uri.parse(spot == null
-        ? 'geo:0,0?q=${_q(b.address)}'
-        : 'geo:${spot.lat},${spot.lng}?q=${_q('$where(${b.name})')}');
+        ? 'geo:0,0?q=${_q(where)}'
+        : 'geo:$where?q=${_q('$where($name)')}');
   }
 
   static Uri forDraft(
@@ -55,11 +63,5 @@ class HandOff {
     required String email,
   }) => draft.channel == Channel.email
       ? HandOff.email(email, draft.subject, draft.body)
-      : HandOff.text(
-          phone,
-          draft.body,
-          apple:
-              defaultTargetPlatform == TargetPlatform.iOS ||
-              defaultTargetPlatform == TargetPlatform.macOS,
-        );
+      : HandOff.text(phone, draft.body, apple: apple);
 }

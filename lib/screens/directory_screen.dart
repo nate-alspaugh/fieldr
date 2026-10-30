@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app_services.dart';
@@ -32,10 +31,6 @@ class DirectoryScreen extends StatefulWidget {
 
 class _DirectoryScreenState extends State<DirectoryScreen> {
   Future<bool> _handOff(Uri uri) => Services.of(context).openUri(uri);
-
-  bool get _apple =>
-      defaultTargetPlatform == TargetPlatform.iOS ||
-      defaultTargetPlatform == TargetPlatform.macOS;
 
   final TextEditingController _search = TextEditingController();
   DirectoryFilter _filter = DirectoryFilter.all;
@@ -395,9 +390,12 @@ class _DirectoryScreenState extends State<DirectoryScreen> {
           icon: Icons.place_outlined,
           label: b.spot == null ? 'Set where ${b.name} is' : 'Directions to ${b.name}',
           onTap: () async {
-            if (b.spot == null) {
+            final uri = b.spot == null
+                ? null
+                : HandOff.directions(name: b.name, spot: b.spot);
+            if (uri == null) {
               await showSpotSheet(context, b);
-            } else if (!await _handOff(HandOff.directions(b, apple: _apple)) && mounted) {
+            } else if (!await _handOff(uri) && mounted) {
               showToast(context, 'No maps app opened');
             }
           },

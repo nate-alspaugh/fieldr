@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app_services.dart';
@@ -33,10 +32,6 @@ class ClientScreen extends StatefulWidget {
 
 class _ClientScreenState extends State<ClientScreen> {
   Future<bool> _handOff(Uri uri) => Services.of(context).openUri(uri);
-
-  bool get _apple =>
-      defaultTargetPlatform == TargetPlatform.iOS ||
-      defaultTargetPlatform == TargetPlatform.macOS;
 
   static const Map<Channel, String> _channels = {
     Channel.call: 'Call',
@@ -137,11 +132,12 @@ class _ClientScreenState extends State<ClientScreen> {
 
   Future<void> _directions() async {
     final b = _business!;
-    if (b.spot == null && b.address.isEmpty) {
+    final uri = HandOff.directions(name: b.name, spot: b.spot, address: b.address);
+    if (uri == null) {
       await showSpotSheet(context, b);
       return;
     }
-    if (!await _handOff(HandOff.directions(b, apple: _apple)) && mounted) {
+    if (!await _handOff(uri) && mounted) {
       showToast(context, 'No maps app opened');
     }
   }
