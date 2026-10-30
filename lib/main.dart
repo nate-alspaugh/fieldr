@@ -11,6 +11,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'app_paths.dart';
 import 'app_services.dart';
 import 'app_theme.dart';
+import 'calendar_sync.dart';
 import 'checklist_store.dart';
 import 'cloud_backup.dart';
 import 'dev_auto_notes.dart';
@@ -29,12 +30,15 @@ import 'note_book.dart';
 import 'note_playback.dart';
 import 'note_writers.dart';
 import 'people.dart';
+import 'phone_calendar.dart';
 import 'phone_contacts.dart';
 import 'places.dart';
 import 'screens/app_root.dart';
 import 'sherpa_transcriber.dart';
 import 'task_drafts.dart';
 import 'transcriber.dart';
+import 'visit_calendar.dart';
+import 'whereabouts.dart';
 
 const bool _devScreen =
     Lab.enabled ||
@@ -164,6 +168,9 @@ Future<AppServices> _services() async {
     prepareModel: (progress) => model.ensureReady(onDownload: progress),
   );
   if (await book.downloadChoice() == DownloadChoice.now) readiness.start();
+  final calendar = CalendarSync(book: book, phone: const ChannelPhoneCalendar());
+  await _devCalendar(calendar);
+  calendar.watch();
   return AppServices(
     book: book,
     readiness: readiness,
@@ -179,6 +186,8 @@ Future<AppServices> _services() async {
       places: DevicePlaces(lookupOff: _noLookup, gpsOff: Platform.isMacOS),
     ),
     drafts: GemmaDraftWriter(model, judge),
+    whereabouts: const PhoneWhereabouts(),
+    calendar: calendar,
   );
 }
 
@@ -191,6 +200,24 @@ Future<PhoneContacts> _phoneContacts() async {
   if (dev.existsSync()) return DevPhoneContacts(dev);
   if (Platform.isAndroid || Platform.isIOS) return const DevicePhoneContacts();
   return const NoPhoneContacts();
+}
+
+const String _devCalendarName = String.fromEnvironment('FN_CALENDAR');
+
+Future<void> _devCalendar(CalendarSync sync) async {
+  if (_devCalendarName.isEmpty || await sync.chosen() != null) return;
+  try {
+    final match = (await sync.phone.calendars())
+        .where((c) => c.name == _devCalendarName)
+        .firstOrNull;
+    DiagLog.line('FNCALSYNC dev calendar "$_devCalendarName" '
+        '${match == null ? 'not found' : 'id=${match.id}'}');
+    if (match != null) {
+      await sync.choose(ChosenCalendar(id: match.id, name: match.name));
+    }
+  } catch (e) {
+    DiagLog.line('FNCALSYNC dev calendar failed: $e');
+  }
 }
 
 Future<MicAccess> _askMic() async {

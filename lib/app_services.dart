@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'backups.dart';
+import 'calendar_sync.dart';
 import 'cloud_backup.dart';
 import 'coverage_engine.dart';
 import 'directory_book.dart';
@@ -11,6 +12,7 @@ import 'note_playback.dart';
 import 'note_writers.dart';
 import 'task_drafts.dart';
 import 'transcriber.dart';
+import 'whereabouts.dart';
 
 class AppServices {
   AppServices({
@@ -28,9 +30,13 @@ class AppServices {
     this.cloud = const PhoneCloudBackup(),
     this.drafts = const NoDraftWriter(),
     this.openUri = openOutside,
+    this.whereabouts = const NoWhereabouts(),
+    CalendarSync? calendar,
     DateTime Function()? now,
   })  : now = now ?? DateTime.now,
-        directory = directory ?? DirectoryBook(book: book, now: now);
+        directory = directory ?? DirectoryBook(book: book, now: now),
+        calendar = calendar ??
+            CalendarSync(book: book, phone: const NoPhoneCalendar(), now: now);
 
   final NoteBook book;
   final ModelReadiness readiness;
@@ -46,6 +52,8 @@ class AppServices {
   final CloudSwitch cloud;
   final DraftWriter drafts;
   final OpenUri openUri;
+  final Whereabouts whereabouts;
+  final CalendarSync calendar;
   final DateTime Function() now;
 
   late final Backups backups = Backups(book, files);
