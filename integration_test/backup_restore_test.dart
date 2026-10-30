@@ -24,6 +24,8 @@ import 'package:integration_test/integration_test.dart';
 const String _backupName = String.fromEnvironment('FN_RESTORE_FILE');
 const String _clips = String.fromEnvironment('FN_IMPORT_CLIPS');
 const String _preseed = String.fromEnvironment('FN_PRESEED');
+const bool _backup = bool.fromEnvironment('FN_BACKUP');
+const bool _systemPicker = bool.fromEnvironment('FN_SYSTEM_PICKER');
 
 Future<void> _importClips(EntryArchive archive, String names) async {
   final root = await AppPaths.files();
@@ -109,7 +111,7 @@ Future<(NoteBook, AppServices)> _open(File backup) async {
       playback: NotePlayback(JustAudioOut()),
       askMic: () async => MicAccess.granted,
       topicWriter: GemmaTopicWriter(model, judge),
-      files: _PickTheCopy(backup),
+      files: _systemPicker ? const PlatformBackupFiles() : _PickTheCopy(backup),
       cloud: const PhoneCloudBackup(),
     ),
   );
@@ -120,13 +122,13 @@ void main() {
 
   testWidgets(
     'imports copies of saved clips, then backs every note up to one file',
-    skip: _clips.isEmpty,
+    skip: _clips.isEmpty && !_backup,
     timeout: const Timeout(Duration(minutes: 20)),
     (tester) async {
       await DiagLog.init();
       final root = await AppPaths.files();
       final archive = await EntryArchive.forApp();
-      await _importClips(archive, _clips);
+      if (_clips.isNotEmpty) await _importClips(archive, _clips);
       final (book, services) = await _open(File('${root.path}/unused.tar'));
       for (final note in await archive.notes()) {
         DiagLog.line('FNNOTE ${note.id} audio sha256=${note.audioSha256} '
@@ -164,13 +166,15 @@ void main() {
 
   testWidgets(
     'restores a backup made on another install and every hash matches',
-    skip: _backupName.isEmpty,
+    skip: _backupName.isEmpty && !(_systemPicker && !_backup),
     timeout: const Timeout(Duration(minutes: 20)),
     (tester) async {
       await DiagLog.init();
       final backup = File('${(await AppPaths.files()).path}/$_backupName');
-      expect(backup.existsSync(), isTrue,
-          reason: 'put a copy of the backup at ${backup.path}');
+      if (!_systemPicker) {
+        expect(backup.existsSync(), isTrue,
+            reason: 'put a copy of the backup at ${backup.path}');
+      }
 
       final archive = await EntryArchive.forApp();
       if (_preseed.isNotEmpty) await _importClips(archive, _preseed);
@@ -202,6 +206,12 @@ void main() {
       );
       await _hold(tester, 'restore-result');
 
+      if (_systemPicker) {
+        expect(find.text('No new notes in this backup'), findsOneWidget);
+        expect(find.textContaining('already here, skipped'), findsOneWidget);
+        DiagLog.line('FNVERIFY system picker restore skipped every note');
+        return;
+      }
       final manifest = <String, String>{};
       await TarReader.read(backup, (entry, body) async {
         if (entry.path == BackupFormat.manifest) return;
