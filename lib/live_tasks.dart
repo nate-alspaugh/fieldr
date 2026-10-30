@@ -254,7 +254,7 @@ class LiveTasks {
   static String describe(PulledTask t) =>
       '${t.ref} id=${t.id} '
       'kind=${t.kind.name} checkOnIt=${t.checkOnIt} '
-      'who="${t.person ?? ''}" personId=${t.personId} '
+      'who="${t.person ?? ''}" personId=${t.personId} businessId=${t.businessId} '
       'day=${TaskCalendar.iso(t.day)} bucket=${t.bucket.name} '
       'time=${t.at ?? 'anytime'} channel=${t.channel?.name ?? '-'} '
       'channelWhy="${t.channelWhy}" what="${t.what}" why="${t.why}" '
