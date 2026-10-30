@@ -214,7 +214,8 @@ Visit rows open Visit Prep: the last note's summary, open tasks, tips written fr
 the client's notes, and facts worth remembering, each linked to its note. The
 Morning Brief and End of Day come as phone notifications at set times (7:30 AM and
 5:30 PM by default) and on the first open in the morning or after 5 PM. "Leave by"
-uses straight-line miles from the start place at 30 mph plus 10 minutes.
+uses straight-line miles from the start place at 30 mph plus 10 minutes. Brief times live
+under Settings (the avatar on Your Day).
 
 ## Licence
 

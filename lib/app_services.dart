@@ -2,6 +2,8 @@ import 'package:flutter/widgets.dart';
 
 import 'brief_desk.dart';
 import 'calendar_sync.dart';
+import 'backups.dart';
+import 'cloud_backup.dart';
 import 'coverage_engine.dart';
 import 'model_readiness.dart';
 import 'note_book.dart';
@@ -27,6 +29,8 @@ class AppServices {
     BriefDesk? briefs,
     this.whereabouts = const NoWhereabouts(),
     CalendarSync? calendar,
+    this.files = const PlatformBackupFiles(),
+    this.cloud = const PhoneCloudBackup(),
     DateTime Function()? now,
   })  : now = now ?? DateTime.now,
         briefs = briefs ?? BriefDesk(book: book, whereabouts: whereabouts, now: now),
@@ -50,6 +54,10 @@ class AppServices {
   final DateTime Function() now;
   final ValueNotifier<DateTime?> showDay = ValueNotifier(null);
   final ValueNotifier<bool> recording = ValueNotifier(false);
+  final BackupFiles files;
+  final CloudSwitch cloud;
+
+  late final Backups backups = Backups(book, files);
 }
 
 enum MicAccess { granted, denied, blocked }

@@ -611,32 +611,82 @@ class _BriefTimesSectionState extends State<BriefTimesSection> {
     final t = Tokens.of(context);
     final times = _times;
     if (times == null) return const SizedBox(height: 120);
+    Widget timeRow(BriefKind kind) => Tap(
+          key: Key('brief-time-${kind.name}'),
+          onTap: times.on ? () => _pick(kind) : null,
+          label: kind == BriefKind.morning ? 'Morning brief time' : 'End of day time',
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: t.s16),
+            child: Opacity(
+              opacity: times.on ? 1 : 0.45,
+              child: Row(
+                children: [
+                  Icon(
+                    kind == BriefKind.morning
+                        ? Icons.wb_sunny_outlined
+                        : Icons.wb_twilight,
+                    color: t.ink,
+                    size: 22,
+                  ),
+                  SizedBox(width: t.s12),
+                  Expanded(
+                    child: Text(
+                      kind == BriefKind.morning ? 'Morning brief' : 'End of day',
+                      style: t.rowTitle,
+                    ),
+                  ),
+                  Text(clockText(times.of(kind)), style: t.bodyStrong),
+                ],
+              ),
+            ),
+          ),
+        );
     return Column(
+      key: const Key('settings-briefs'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SectionHeader(title: 'Briefs'),
-        SwitchListTile.adaptive(
-          key: const Key('briefs-on'),
-          contentPadding: EdgeInsets.zero,
-          title: Text('Morning brief and end of day', style: t.rowTitle),
-          subtitle: Text(
-            'A notification at these times, and on your first open in the '
-            'morning or after 5 PM.',
-            style: t.caption,
+        SizedBox(height: t.s12),
+        Card2(
+          padding: EdgeInsets.symmetric(horizontal: t.s16, vertical: t.s4),
+          child: Column(
+            children: [
+              Padding(
+                padding: EdgeInsets.symmetric(vertical: t.s12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Morning brief and end of day', style: t.rowTitle),
+                          SizedBox(height: t.s2),
+                          Text(
+                            'A notification at these times, and on your first '
+                            'open in the morning or after 5 PM.',
+                            style: t.caption,
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(width: t.s12),
+                    Switch(
+                      key: const Key('briefs-on'),
+                      value: times.on,
+                      activeThumbColor: t.bg,
+                      activeTrackColor: t.ink,
+                      onChanged: (on) => _save(times.copyWith(on: on)),
+                    ),
+                  ],
+                ),
+              ),
+              Divider(height: t.hairline, thickness: t.hairline, color: t.line),
+              timeRow(BriefKind.morning),
+              Divider(height: t.hairline, thickness: t.hairline, color: t.line),
+              timeRow(BriefKind.endOfDay),
+            ],
           ),
-          value: times.on,
-          onChanged: (on) => _save(times.copyWith(on: on)),
         ),
-        for (final kind in BriefKind.values)
-          FieldRow(
-            key: Key('brief-time-${kind.name}'),
-            icon: kind == BriefKind.morning
-                ? Icons.wb_sunny_outlined
-                : Icons.wb_twilight,
-            label: kind == BriefKind.morning ? 'Morning brief' : 'End of day',
-            value: clockText(times.of(kind)),
-            onTap: times.on ? () => _pick(kind) : null,
-          ),
       ],
     );
   }

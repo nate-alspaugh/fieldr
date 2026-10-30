@@ -8,6 +8,7 @@ import 'package:field_note_capture/remembered.dart';
 import 'package:field_note_capture/screens/brief_host.dart';
 import 'package:field_note_capture/screens/brief_screens.dart';
 import 'package:field_note_capture/screens/recording_screen.dart';
+import 'package:field_note_capture/screens/settings_screen.dart';
 import 'package:field_note_capture/screens/summary_screen.dart';
 import 'package:field_note_capture/screens/task_page.dart';
 import 'package:field_note_capture/screens/visit_prep_screen.dart';
@@ -335,6 +336,50 @@ void main() {
     });
   });
 
+  group('Settings: brief times', () {
+    testWidgets('the avatar on Your Day opens Settings with a Briefs section',
+        (tester) async {
+      await show(tester, const Scaffold(body: YourDayScreen()),
+          servicesAt(h, DateTime(2026, 10, 29, 14)));
+      await tester.tap(find.bySemanticsLabel('Settings'));
+      await settle(tester);
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('End of day'), 200,
+          scrollable: find.byType(Scrollable).last);
+      expect(find.text('Briefs'), findsOneWidget);
+      expect(find.text('7:30 AM'), findsOneWidget);
+      expect(find.text('5:30 PM'), findsOneWidget);
+    });
+
+    testWidgets('turning briefs off is kept and greys the times', (tester) async {
+      await show(tester, const Scaffold(body: SingleChildScrollView(child: BriefTimesSection())),
+          servicesAt(h, DateTime(2026, 10, 29, 14)));
+      await tester.tap(find.byKey(const Key('briefs-on')));
+      await settle(tester);
+      final kept =
+          await tester.runAsync(() => h.archive.remembered.briefTimes());
+      expect(kept!.on, isFalse);
+    });
+
+    testWidgets('a picked time is saved and the notifications are rescheduled',
+        (tester) async {
+      final notices = RecordingNotices();
+      final at = DateTime(2026, 10, 29, 14);
+      final services = AppServicesWith.briefs(
+          servicesAt(h, at), BriefDesk(book: h.book, notices: notices, now: () => at));
+      await show(tester, const Scaffold(body: SingleChildScrollView(child: BriefTimesSection())),
+          services);
+      await tester.tap(find.byKey(const Key('brief-time-endOfDay')));
+      await settle(tester);
+      await tester.tap(find.text('OK'));
+      await settle(tester);
+      final kept =
+          await tester.runAsync(() => h.archive.remembered.briefTimes());
+      expect(kept!.endOfDay, const ClockTime(17, 30));
+      expect(notices.last.first.at, DateTime(2026, 10, 29, 17, 30));
+    });
+  });
+
   group('scheduled notifications', () {
     test('with no start place, the brief opened now leaves from where the '
         'phone is; a scheduled one does not guess', () async {
@@ -385,4 +430,18 @@ class RecordingNotices implements BriefNotices {
 
   @override
   Future<void> replace(List<ScheduledBrief> briefs) async => last = briefs;
+}
+
+extension AppServicesWith on AppServices {
+  static AppServices briefs(AppServices s, BriefDesk briefs) => AppServices(
+        book: s.book,
+        readiness: s.readiness,
+        speech: s.speech,
+        engine: s.engine,
+        playback: s.playback,
+        askMic: s.askMic,
+        topicWriter: s.topicWriter,
+        briefs: briefs,
+        now: s.now,
+      );
 }
