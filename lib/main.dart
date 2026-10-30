@@ -148,7 +148,11 @@ Future<AppServices> _services() async {
     topicWriter: GemmaTopicWriter(model, judge),
     facts: FactKeeper(book: book, writer: GemmaFactWriter(model, judge)),
     tipWriter: GemmaTipWriter(model, judge),
-    briefs: BriefDesk(book: book, notices: LocalBriefNotices()),
+    briefs: BriefDesk(
+      book: book,
+      notices: LocalBriefNotices(),
+      whereabouts: const PhoneWhereabouts(),
+    ),
     whereabouts: const PhoneWhereabouts(),
     calendar: calendar,
   );

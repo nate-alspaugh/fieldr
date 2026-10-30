@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:field_note_capture/app_services.dart';
 import 'package:field_note_capture/brief_desk.dart';
+import 'package:field_note_capture/directory.dart';
 import 'package:field_note_capture/remembered.dart';
 import 'package:field_note_capture/screens/brief_host.dart';
 import 'package:field_note_capture/screens/brief_screens.dart';
@@ -13,6 +14,7 @@ import 'package:field_note_capture/screens/visit_prep_screen.dart';
 import 'package:field_note_capture/screens/your_day_screen.dart';
 import 'package:field_note_capture/tasks.dart';
 
+import 'support/fake_calendar.dart';
 import 'support/fakes.dart';
 import 'support/step9_seed.dart';
 
@@ -137,6 +139,19 @@ void main() {
       expect(rec.lockedClient, 'Riverside Freight Lines');
       expect(rec.completesTask, s.visit.id);
       expect(rec.list?.isDefault, isTrue);
+    });
+
+    testWidgets('Directions opens the phone\'s maps app for this client',
+        (tester) async {
+      final s = (await tester.runAsync(() => seedRiverside(h)))!;
+      final where = FakeWhereabouts(null);
+      await show(tester, VisitPrepScreen(taskId: s.visit.id!),
+          servicesAt(h, morning, whereabouts: where));
+      await tester.tap(find.bySemanticsLabel('Directions'));
+      await settle(tester);
+      expect(where.opened.single.name, 'Riverside Freight Lines');
+      expect(where.opened.single.address, '1420 River Rd');
+      expect(where.opened.single.spot, isNotNull);
     });
 
     testWidgets('a visit row on Your Day opens Visit Prep, not a placeholder',
@@ -321,6 +336,22 @@ void main() {
   });
 
   group('scheduled notifications', () {
+    test('with no start place, the brief opened now leaves from where the '
+        'phone is; a scheduled one does not guess', () async {
+      final s = await seedRiverside(h);
+      final at = DateTime(2026, 10, 29, 7, 30);
+      final desk = BriefDesk(
+        book: h.book,
+        whereabouts: FakeWhereabouts(const MapSpot(
+            lat: 41.44, lng: -90.50, source: SpotSource.visit)),
+        now: () => at,
+      );
+      expect((await desk.morning(at)).firstStop!.leaveBy, isNull);
+      final live = (await desk.morning(at, live: true)).firstStop!;
+      expect(live.task.id, s.visit.id);
+      expect(live.leaveBy, isNotNull);
+    });
+
     test('the next week of briefs is handed to the phone with fresh text',
         () async {
       final notices = RecordingNotices();

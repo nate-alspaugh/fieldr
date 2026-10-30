@@ -165,7 +165,8 @@ class _MorningBriefScreenState extends State<MorningBriefScreen> {
   }
 
   Future<void> _load() async {
-    final brief = await Services.of(context).briefs.morning(widget.at);
+    final brief =
+        await Services.of(context).briefs.morning(widget.at, live: true);
     if (mounted) setState(() => _brief = brief);
   }
 

@@ -29,7 +29,7 @@ class AppServices {
     CalendarSync? calendar,
     DateTime Function()? now,
   })  : now = now ?? DateTime.now,
-        briefs = briefs ?? BriefDesk(book: book, now: now),
+        briefs = briefs ?? BriefDesk(book: book, whereabouts: whereabouts, now: now),
         calendar = calendar ??
             CalendarSync(book: book, phone: const NoPhoneCalendar(), now: now);
 

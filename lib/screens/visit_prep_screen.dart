@@ -1,7 +1,4 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../app_services.dart';
 import '../app_theme.dart';
@@ -127,18 +124,11 @@ class _VisitPrepScreenState extends State<VisitPrepScreen> {
 
   Future<void> _directions() async {
     final b = _prep!.business!;
-    final spot = b.spot;
-    final query = Uri.encodeComponent(
-      b.address.isNotEmpty ? '${b.name}, ${b.address}' : b.name,
+    final opened = await _services!.whereabouts.directions(
+      name: b.name,
+      spot: b.spot,
+      address: b.address,
     );
-    final uri = Platform.isIOS || Platform.isMacOS
-        ? Uri.parse(spot == null
-            ? 'maps:?q=$query'
-            : 'maps:?q=$query&ll=${spot.lat},${spot.lng}')
-        : Uri.parse(spot == null
-            ? 'geo:0,0?q=$query'
-            : 'geo:${spot.lat},${spot.lng}?q=$query');
-    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!opened && mounted) showToast(context, 'No maps app could open this.');
   }
 

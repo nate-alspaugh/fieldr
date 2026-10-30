@@ -6,6 +6,7 @@ import 'package:field_note_capture/people.dart';
 import 'package:field_note_capture/remember_writers.dart';
 import 'package:field_note_capture/remembered.dart';
 import 'package:field_note_capture/tasks.dart';
+import 'package:field_note_capture/whereabouts.dart';
 
 import 'fakes.dart';
 
@@ -26,6 +27,7 @@ AppServices servicesAt(
   Harness h,
   DateTime now, {
   TipWriter tipWriter = const NoTipWriter(),
+  Whereabouts whereabouts = const NoWhereabouts(),
 }) =>
     AppServices(
       book: h.book,
@@ -36,6 +38,7 @@ AppServices servicesAt(
       askMic: () async => h.mic,
       topicWriter: FakeTopicWriter(),
       tipWriter: tipWriter,
+      whereabouts: whereabouts,
       now: () => now,
     );
 

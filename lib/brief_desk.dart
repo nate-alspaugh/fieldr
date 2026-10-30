@@ -10,6 +10,7 @@ import 'note_book.dart';
 import 'note_models.dart';
 import 'remembered.dart';
 import 'tasks.dart';
+import 'whereabouts.dart';
 import 'your_day.dart';
 
 @immutable
@@ -76,12 +77,14 @@ class BriefDesk {
   BriefDesk({
     required this.book,
     this.notices = const NoBriefNotices(),
+    this.whereabouts = const NoWhereabouts(),
     DateTime Function()? now,
     this.settle = const Duration(seconds: 2),
   }) : _now = now ?? DateTime.now;
 
   final NoteBook book;
   final BriefNotices notices;
+  final Whereabouts whereabouts;
   final DateTime Function() _now;
   final Duration settle;
 
@@ -175,7 +178,14 @@ class BriefDesk {
         (sum, n) => sum + Coverage(n.covered, n.total),
       );
 
-  Future<MorningBrief> morning(DateTime at) async {
+  Future<StartPlace?> _start({required bool live}) async {
+    final saved = await book.archive.remembered.startPlace();
+    if (saved != null || !live) return saved;
+    final here = await whereabouts.here();
+    return here == null ? null : StartPlace(lat: here.lat, lng: here.lng);
+  }
+
+  Future<MorningBrief> morning(DateTime at, {bool live = false}) async {
     final day = dayOf(at);
     final clients = await _clients();
     final notes = await ClientNotes.load(book, clients);
@@ -191,7 +201,7 @@ class BriefDesk {
       today: await book.tasks.onDay(day),
       overdue: await book.tasks.overdue(day),
       clients: clients,
-      start: await book.archive.remembered.startPlace(),
+      start: await _start(live: live),
       lastVisits: lastVisits,
       prepReady: notes.businessesWithNotes,
       yesterday: coverageOf([
