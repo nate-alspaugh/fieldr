@@ -297,6 +297,23 @@ void main() {
     ]);
   });
 
+  test('a tip with no why, or several on one line, still reads', () {
+    expect(
+      TipAsk.parse('TIP: TIMING | Come back Tuesday before lunch for yard walk. '
+          'TIP: PERSON | Talk to Dana about the trailer fleet.'),
+      const [
+        ClientTip(
+            kind: TipKind.timing,
+            title: 'Come back Tuesday before lunch for yard walk',
+            detail: ''),
+        ClientTip(
+            kind: TipKind.person,
+            title: 'Talk to Dana about the trailer fleet',
+            detail: ''),
+      ],
+    );
+  });
+
   test('the tips prompt lists notes newest first with their day', () {
     final prompt = TipAsk(
       client: 'Riverside Freight Lines',

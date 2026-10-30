@@ -35,7 +35,7 @@ Record shows "Getting ready… NN%" until they are in. After that, fully offline
 | `FN_FEED_WAV=<file>` | Record streams `<files>/<file>` (a copy of a saved clip) in place of the mic, for emulators whose mic hears nothing. Pause does nothing in this mode |
 | `FN_AUTO_NOTES=<a.wav,b.wav>` | skips setup, then records one note per listed clip copy in `<files>` on the default list through the real Recording and Summary screens, waits for the summary, and holds it `FN_AUTO_HOLD_SECONDS` (default 15). Logs the day and section each of the note's tasks landed on (`FNDAY`). Quits after the last one on a Mac |
 | `FN_CALENDAR=<name>` | on start, if no calendar is chosen yet and calendar access is already granted, picks the phone calendar with that name for visits. For test runs before Settings is reached |
-| `FN_AUTO_PREP=true` | with `FN_AUTO_NOTES`: after the last note, waits for the worth-remembering job, opens Visit Prep for the newest open visit, logs what it shows (`FNPREP`) and saves `prep-shot.png` in `<files>` |
+| `FN_AUTO_PREP=true` | with `FN_AUTO_NOTES`: after the last note, waits for the worth-remembering job, opens Visit Prep for the newest open visit, logs what it shows (`FNPREP`) and saves `prep-shot.png` (top) and `prep-shot-end.png` (scrolled to the end) in `<files>` |
 | `FN_AUTO_PAGES=true` | with `FN_AUTO_NOTES`: after each note, opens the page of each of its call, message and order tasks, waits for the AI draft, and logs it (`FNPAGE`) |
 | `FN_REP_NAME=<name>` | with `FN_AUTO_NOTES`: sets the rep's name that drafts are signed with |
 | `FN_WRONG_WEEKDAY=true` | with `FN_AUTO_NOTES`: shifts the weekday of every day the AI names by one, to show the app's weekday check flag it ("Check the day") |

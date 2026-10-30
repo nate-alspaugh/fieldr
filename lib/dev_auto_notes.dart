@@ -169,9 +169,28 @@ class DevAutoNotes {
     }
     await Future<void>.delayed(const Duration(seconds: 3));
     await _shot('$dir/prep-shot.png');
+    final list = _scrollables(navigator.currentContext!).lastOrNull;
+    if (list != null) {
+      list.position.jumpTo(list.position.maxScrollExtent);
+      await Future<void>.delayed(const Duration(seconds: 2));
+      await _shot('$dir/prep-shot-end.png');
+    }
     await Future<void>.delayed(const Duration(seconds: holdSeconds));
     navigator.currentState!.popUntil((r) => r.isFirst);
     await opened;
+  }
+
+  static List<ScrollableState> _scrollables(BuildContext context) {
+    final out = <ScrollableState>[];
+    void visit(Element e) {
+      if (e is StatefulElement && e.state is ScrollableState) {
+        out.add(e.state as ScrollableState);
+      }
+      e.visitChildren(visit);
+    }
+
+    (context as Element).visitChildren(visit);
+    return out;
   }
 
   Future<void> _shot(String path) async {

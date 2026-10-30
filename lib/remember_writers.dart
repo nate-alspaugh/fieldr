@@ -476,21 +476,25 @@ TIP: TIMING or PERSON or AVOID or IDEA | a tip of 3 to 6 words | one sentence sa
   ];
 
   static final RegExp _line = RegExp(
-    r'TIP\s*:\s*([A-Za-z]+)\s*\|([^|]+)\|(.+)$',
+    r'^\s*:\s*([A-Za-z]+)\s*\|([^|]+)(?:\|(.+))?$',
     caseSensitive: false,
   );
 
   static List<ClientTip> parse(String raw) => [
     for (final row in raw.split('\n'))
-      if (_line.firstMatch(row) case final m?)
-        if (FactLines._clean(m.group(2)!) case final title
-            when title.isNotEmpty)
-          ClientTip(
-            kind: TipKind.fromWord(m.group(1)!),
-            title: title,
-            detail: _sentence(FactLines._clean(m.group(3)!)),
-          ),
+      for (final chunk in row.split(RegExp(r'TIP(?=\s*:)')).skip(1))
+        if (_line.firstMatch(chunk) case final m?)
+          if (FactLines._clean(m.group(2)!) case final title
+              when title.isNotEmpty)
+            ClientTip(
+              kind: TipKind.fromWord(m.group(1)!),
+              title: _sentenceCase(title.replaceFirst(RegExp(r'\.$'), '')),
+              detail: _sentence(FactLines._clean(m.group(3) ?? '')),
+            ),
   ].take(3).toList();
+
+  static String _sentenceCase(String s) =>
+      s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 
   static String _sentence(String s) => s.isEmpty || s.endsWith('.') ? s : '$s.';
 }

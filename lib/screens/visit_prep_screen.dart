@@ -495,8 +495,10 @@ class _VisitPrepScreenState extends State<VisitPrepScreen> {
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                                SizedBox(height: t.s4),
-                                Text(tip.detail, style: t.secondary),
+                                if (tip.detail.isNotEmpty) ...[
+                                  SizedBox(height: t.s4),
+                                  Text(tip.detail, style: t.secondary),
+                                ],
                               ],
                             ),
                           ),
