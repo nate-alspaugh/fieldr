@@ -197,6 +197,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
               ),
+              if (s.cloud.offered) ...[
+                SizedBox(height: t.s32),
+                const SectionHeader(title: 'Phone cloud backup'),
+                SizedBox(height: t.s12),
+                Card2(
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Back up to $_cloudName', style: t.rowTitle),
+                            SizedBox(height: t.s2),
+                            Text(
+                              _cloudOn == true
+                                  ? 'On. Your phone copies recordings and '
+                                      'notes to $_cloudName.'
+                                  : 'Off. Recordings and notes stay out of '
+                                      '$_cloudName.',
+                              style: t.caption,
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(width: t.s12),
+                      Switch(
+                        key: const Key('cloud-switch'),
+                        value: _cloudOn == true,
+                        activeThumbColor: t.bg,
+                        activeTrackColor: t.ink,
+                        onChanged: _cloudOn == null ? null : _setCloud,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               SizedBox(height: t.s32),
               const SectionHeader(title: 'Contacts'),
               SizedBox(height: t.s12),
@@ -234,42 +270,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
               ),
-              if (s.cloud.offered) ...[
-                SizedBox(height: t.s32),
-                const SectionHeader(title: 'Phone cloud backup'),
-                SizedBox(height: t.s12),
-                Card2(
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Back up to $_cloudName', style: t.rowTitle),
-                            SizedBox(height: t.s2),
-                            Text(
-                              _cloudOn == true
-                                  ? 'On. Your phone copies recordings and '
-                                      'notes to $_cloudName.'
-                                  : 'Off. Recordings and notes stay out of '
-                                      '$_cloudName.',
-                              style: t.caption,
-                            ),
-                          ],
-                        ),
-                      ),
-                      SizedBox(width: t.s12),
-                      Switch(
-                        key: const Key('cloud-switch'),
-                        value: _cloudOn == true,
-                        activeThumbColor: t.bg,
-                        activeTrackColor: t.ink,
-                        onChanged: _cloudOn == null ? null : _setCloud,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
             ],
           ],
         ),
