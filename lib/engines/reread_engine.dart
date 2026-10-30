@@ -12,6 +12,19 @@ class RunningSummary {
   final int upTo;
 }
 
+class _Vote {
+  const _Vote(this.label, this.start, this.end, this.sentence, this.yes);
+
+  final String label;
+  final int start;
+  final int end;
+  final int sentence;
+  final bool yes;
+
+  bool overlaps(_Vote other) =>
+      other.label == label && other.start < end && start < other.end;
+}
+
 class RereadEngine implements CoverageEngine {
   RereadEngine(this._judge, {this.windowTokens = ModelConfig.llmMaxTokens});
 
@@ -30,8 +43,7 @@ class RereadEngine implements CoverageEngine {
   static const int summaryReplyTokens = 120;
 
   final Set<String> _open = {};
-  final Set<String> _heldWhileOpen = {};
-  final Map<String, bool> _endedVerdicts = {};
+  final Map<String, _Vote> _votes = {};
   RunningSummary? _summary;
 
   int _checks = 0;
@@ -162,8 +174,7 @@ Write a short summary of it in under 80 words. Keep every name, company, product
   Future<void> begin(List<ChecklistItem> items) async {
     _checks = 0;
     _open.clear();
-    _heldWhileOpen.clear();
-    _endedVerdicts.clear();
+    _votes.clear();
     _summary = null;
   }
 
@@ -274,8 +285,8 @@ Write a short summary of it in under 80 words. Keep every name, company, product
       final item = asking.firstWhere((i) => i.label == hit.label);
       if (item.evidence != exact) {
         final confirming = Stopwatch()..start();
-        final ok = await _confirms(item, exact,
-            transcript.indexOf(exact) + exact.length, sentenceEnds, items);
+        final ok = await _confirms(
+            item, exact, transcript.indexOf(exact), sentenceEnds, items);
         confirmMs += confirming.elapsedMilliseconds;
         if (!ok) {
           refused.add('${hit.label}<-"${Quotes.clip(exact)}"');
@@ -393,19 +404,27 @@ Write a short summary of it in under 80 words. Keep every name, company, product
   Future<bool> _confirms(
     ChecklistItem item,
     String quote,
-    int end,
+    int at,
     List<int> sentenceEnds,
     List<ChecklistItem> topics,
   ) async {
+    final end = at + quote.length;
     final sentence = sentenceEnds.where((e) => e < end).length;
-    final key = '${item.label}|$sentence';
-    if (sentence < sentenceEnds.length) {
-      return _endedVerdicts[key] ??= await _asks(item, quote, topics);
+    final ended = sentence < sentenceEnds.length;
+    final vote = _votes['${item.label}|$quote|$ended'] ??=
+        _Vote(item.label, at, end, sentence, await _asks(item, quote, topics));
+    if (!ended) {
+      return vote.yes &&
+          !_votes.values.any((other) =>
+              other.label == vote.label &&
+              other.sentence == sentence &&
+              !other.yes);
     }
-    if (_heldWhileOpen.contains(key)) return false;
-    final yes = await _asks(item, quote, topics);
-    if (!yes) _heldWhileOpen.add(key);
-    return yes;
+    var balance = 0;
+    for (final other in _votes.values) {
+      if (other.overlaps(vote)) balance += other.yes ? 1 : -1;
+    }
+    return vote.yes && balance >= 0;
   }
 
   Future<bool> _asks(
