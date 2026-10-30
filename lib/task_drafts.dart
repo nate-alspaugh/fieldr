@@ -144,7 +144,8 @@ class OrderDrafts {
     final first = to.trim().split(RegExp(r'\s+')).first;
     final what = [
       if (form.item.isNotEmpty) form.item,
-      if (form.qty.isNotEmpty)
+      if (form.qty.isNotEmpty &&
+          !form.item.toLowerCase().contains(form.qty.toLowerCase()))
         form.item.isEmpty ? 'Qty ${form.qty}' : 'qty ${form.qty}',
     ].join(', ');
     final lines = [
@@ -223,7 +224,16 @@ class DraftReplies {
     required String source,
     required DateTime saidOn,
     required OrderForm known,
+    List<String> notPlaces = const [],
   }) {
+    final names = {
+      for (final n in notPlaces)
+        for (final w in n.split(RegExp(r'\s+')))
+          if (w.isNotEmpty) NameShortlist.soundKey(w),
+    };
+    bool aName(String text) => text
+        .split(RegExp(r'\s+'))
+        .any((w) => names.contains(NameShortlist.soundKey(w)));
     var form = known;
     final days = TaskCalendar(saidOn, length: 60);
     for (final line in _tidy(raw).split('\n')) {
@@ -237,7 +247,9 @@ class DraftReplies {
         case 'QTY' || 'QUANTITY':
           if (form.qty.isEmpty) form = form.copyWith(qty: said.value);
         case 'SHIP TO':
-          if (form.shipTo.isEmpty) form = form.copyWith(shipTo: said.value);
+          if (form.shipTo.isEmpty && !aName(said.value)) {
+            form = form.copyWith(shipTo: said.value);
+          }
         case 'NEEDED BY':
           final day = days.pick(said.words).date ?? days.pick(said.value).date;
           if (form.neededBy == null && day != null) {

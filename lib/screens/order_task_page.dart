@@ -122,8 +122,13 @@ class _OrderTaskPageState extends State<OrderTaskPage> {
       return;
     }
     final saidOn = data.note?.note.createdAt ?? data.task.createdAt;
-    OrderReply read(String raw) =>
-        DraftReplies.order(raw, source: _source, saidOn: saidOn, known: known);
+    OrderReply read(String raw) => DraftReplies.order(
+      raw,
+      source: _source,
+      saidOn: saidOn,
+      known: known,
+      notPlaces: [for (final p in data.orderTakers) p.name],
+    );
     final raw = await _session!.write(
       prompt: DraftPrompts.order(
         DraftFacts(

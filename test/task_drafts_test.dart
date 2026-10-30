@@ -78,6 +78,30 @@ void main() {
     expect(reply.form.shipTo, 'Vanessa Trucking');
   });
 
+  test('ship to never takes the order taker\'s name', () {
+    final reply = DraftReplies.order(
+      'ITEM: more of the usual filters | WORDS: more of the usual filters\n'
+      'SHIP TO: pria | WORDS: pria',
+      source:
+          'jenny wants more of the usual filters i will send that order over to pria',
+      saidOn: thursday,
+      known: OrderForm.blank,
+      notPlaces: const ['Priya Shah', 'Steve Moran'],
+    );
+    expect(reply.form.item, 'more of the usual filters');
+    expect(reply.form.shipTo, '');
+  });
+
+  test('a quantity already in the item is not listed twice', () {
+    final body = OrderDrafts.body(
+      const OrderForm(item: 'thirteen new steer tires', qty: 'thirteen'),
+      to: 'Steve Moran',
+      from: 'Nate',
+    );
+    expect(body, contains('• Thirteen new steer tires\n'));
+    expect(body, isNot(contains('qty')));
+  });
+
   test('an order line the rep never said stays blank', () {
     final reply = DraftReplies.order(
       'ITEM: - | WORDS: -\nQTY: 8 | WORDS: -\nSHIP TO: Riverside | WORDS: riverside\n'
