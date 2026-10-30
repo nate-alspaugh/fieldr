@@ -97,8 +97,9 @@ flutter test integration_test/iphone_smoke_test.dart -d "$SIM" \
 lib/
 ├── main.dart                   startup: log, old-recording import, services, app
 ├── screens/                    splash and setup, the 4 tabs, Your Day, Add to Your
-│                               Day, Pick a Day, task pages, New Note, Recording,
-│                               Summary, transcript, Entries, lists, topic by voice
+│                               Day, Pick a Day, task pages, Visit Prep, Morning
+│                               Brief, End of Day, New Note, Recording, Summary,
+│                               transcript, Entries, lists, topic by voice
 ├── widgets/parts.dart          the design's shared parts (rows, buttons, sheets)
 ├── app_services.dart           what every screen reads (store, speech, engine, player)
 ├── recording_session.dart      one note being recorded: checks, pause, calls, save
@@ -124,6 +125,15 @@ lib/
 ├── directory.dart              businesses, map positions, miles, visit counts
 ├── directory_store.dart        people, businesses and note links in the database
 ├── remembered.dart             facts worth remembering, client tips, brief times
+├── remember_writers.dart       worth remembering: an idle-time job after each note that
+│                               keeps facts with the note and words they came from; tips
+├── visit_prep.dart             Visit Prep: last time, open tasks, tips, worth remembering
+├── call_reminders.dart         "Cover on this call" reminders from other notes
+├── briefs.dart                 Morning Brief and End of Day content rules, leave-by,
+│                               driving miles, when a brief shows on open
+├── brief_desk.dart             loads both briefs and hands the next week to the phone
+├── local_brief_notices.dart    the phone's scheduled notifications for the briefs
+├── clients.dart, client_notes.dart  which business a task or note belongs to
 ├── remembered_store.dart       facts, tips, brief times and seen briefs in the database
 ├── task_store.dart             tasks and their source notes in the database
 ├── your_day.dart               a day's sections (Up next, Later, Anytime, Done,
@@ -186,6 +196,11 @@ quotes, live tasks with proof quotes ("Pulled so far"), and an end-of-entry repo
 what got missed. Every recording is saved as a note, with its tasks. Tasks land on
 Your Day (the Today tab) on the day they were said for; the rep adds more by voice or
 by hand, ticks them done, and plans any day ahead. Search is not built yet.
+Visit rows open Visit Prep: the last note's summary, open tasks, tips written from
+the client's notes, and facts worth remembering, each linked to its note. The
+Morning Brief and End of Day come as phone notifications at set times (7:30 AM and
+5:30 PM by default) and on the first open in the morning or after 5 PM. "Leave by"
+uses straight-line miles from the start place at 30 mph plus 10 minutes.
 
 ## Licence
 

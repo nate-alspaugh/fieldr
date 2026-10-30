@@ -32,6 +32,7 @@ class RecordingScreen extends StatefulWidget {
 
 class _RecordingScreenState extends State<RecordingScreen> {
   RecordingSession? _session;
+  AppServices? _services;
   late final RecordingControl _control =
       RecordingControl(onStopTapped: _onLockScreenStop);
   int _lastCovered = 0;
@@ -40,7 +41,9 @@ class _RecordingScreenState extends State<RecordingScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_session != null) return;
-    final services = Services.of(context);
+    final services = _services = Services.of(context);
+    services.facts?.hold();
+    services.recording.value = true;
     final session = RecordingSession(
       speech: services.speech,
       engine: services.engine,
@@ -66,6 +69,8 @@ class _RecordingScreenState extends State<RecordingScreen> {
       session.dispose();
     }
     _control.dispose();
+    _services?.recording.value = false;
+    _services?.facts?.release();
     super.dispose();
   }
 

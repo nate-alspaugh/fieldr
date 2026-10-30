@@ -14,6 +14,7 @@ import 'pick_day_sheet.dart';
 import 'recording_screen.dart';
 import 'summary_screen.dart';
 import 'task_page.dart';
+import 'visit_prep_screen.dart';
 
 class YourDayScreen extends StatefulWidget {
   const YourDayScreen({super.key});
@@ -40,8 +41,10 @@ class _YourDayScreenState extends State<YourDayScreen> {
     final services = Services.of(context);
     if (_services == services) return;
     _services?.book.removeListener(_load);
+    _services?.showDay.removeListener(_showAsked);
     _services = services;
     services.book.addListener(_load);
+    services.showDay.addListener(_showAsked);
     _day ??= dayOf(services.now());
     _load();
   }
@@ -49,7 +52,15 @@ class _YourDayScreenState extends State<YourDayScreen> {
   @override
   void dispose() {
     _services?.book.removeListener(_load);
+    _services?.showDay.removeListener(_showAsked);
     super.dispose();
+  }
+
+  void _showAsked() {
+    final day = _services?.showDay.value;
+    if (day == null) return;
+    _services!.showDay.value = null;
+    _show(day);
   }
 
   DateTime get _today => dayOf(_services!.now());
@@ -112,7 +123,13 @@ class _YourDayScreenState extends State<YourDayScreen> {
   Future<void> _open(PulledTask task) async {
     await Navigator.of(
       context,
-    ).push(fieldrRoute<void>((_) => TaskPage(taskId: task.id!)));
+    ).push(
+      fieldrRoute<void>(
+        (_) => task.kind == TaskKind.visit
+            ? VisitPrepScreen(taskId: task.id!)
+            : TaskPage(taskId: task.id!),
+      ),
+    );
   }
 
   Future<void> _tick(PulledTask task) async {

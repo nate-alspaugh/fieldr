@@ -1,10 +1,12 @@
 import 'package:flutter/widgets.dart';
 
+import 'brief_desk.dart';
 import 'coverage_engine.dart';
 import 'model_readiness.dart';
 import 'note_book.dart';
 import 'note_playback.dart';
 import 'note_writers.dart';
+import 'remember_writers.dart';
 import 'transcriber.dart';
 
 class AppServices {
@@ -18,8 +20,12 @@ class AppServices {
     this.noteWriter = const NoNoteWriter(),
     required this.topicWriter,
     this.readPulled = noPulledItems,
+    this.facts,
+    this.tipWriter = const NoTipWriter(),
+    BriefDesk? briefs,
     DateTime Function()? now,
-  }) : now = now ?? DateTime.now;
+  }) : now = now ?? DateTime.now,
+       briefs = briefs ?? BriefDesk(book: book, now: now);
 
   final NoteBook book;
   final ModelReadiness readiness;
@@ -30,7 +36,12 @@ class AppServices {
   final NoteWriter noteWriter;
   final TopicWriter topicWriter;
   final PulledReader readPulled;
+  final FactKeeper? facts;
+  final TipWriter tipWriter;
+  final BriefDesk briefs;
   final DateTime Function() now;
+  final ValueNotifier<DateTime?> showDay = ValueNotifier(null);
+  final ValueNotifier<bool> recording = ValueNotifier(false);
 }
 
 enum MicAccess { granted, denied, blocked }

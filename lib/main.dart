@@ -11,6 +11,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'app_paths.dart';
 import 'app_services.dart';
 import 'app_theme.dart';
+import 'brief_desk.dart';
 import 'checklist_store.dart';
 import 'cloud_backup.dart';
 import 'dev_auto_notes.dart';
@@ -22,11 +23,13 @@ import 'feed_transcriber.dart';
 import 'judge_gate.dart';
 import 'judge_model.dart';
 import 'lab.dart';
+import 'local_brief_notices.dart';
 import 'model_readiness.dart';
 import 'note_book.dart';
 import 'note_playback.dart';
 import 'note_writers.dart';
 import 'people.dart';
+import 'remember_writers.dart';
 import 'screens/app_root.dart';
 import 'sherpa_transcriber.dart';
 import 'transcriber.dart';
@@ -52,6 +55,14 @@ Future<void> main() async {
   final speech = services.speech;
   if (DevAutoNotes.enabled) await services.book.markSetupDone();
   runApp(FieldrApp(services: services, navigator: navigator));
+  if (!DevAutoNotes.enabled) unawaited(services.briefs.start());
+  final facts = services.facts;
+  if (facts != null) {
+    services.readiness.addListener(() {
+      if (services.readiness.isReady) unawaited(facts.wake());
+    });
+    unawaited(facts.wake());
+  }
   if (DevAutoNotes.enabled && speech is FeedTranscriber) {
     unawaited(
       DevAutoNotes(
@@ -128,6 +139,9 @@ Future<AppServices> _services() async {
     askMic: _askMic,
     noteWriter: GemmaNoteWriter(judge),
     topicWriter: GemmaTopicWriter(model, judge),
+    facts: FactKeeper(book: book, writer: GemmaFactWriter(model, judge)),
+    tipWriter: GemmaTipWriter(model, judge),
+    briefs: BriefDesk(book: book, notices: LocalBriefNotices()),
   );
 }
 
