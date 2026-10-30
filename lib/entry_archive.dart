@@ -93,6 +93,8 @@ class EntryArchive {
   static const String audioFile = 'audio.wav';
   static const String sentencesFile = 'sentences.json';
   static const String wordsFile = 'words.json';
+  static const String lastEntryWav = 'last-entry.wav';
+  static const String lastEntryJson = 'last-entry.json';
   static const String importedTitle = 'Imported recording';
   static const String recordedTitle = 'Recording';
 
@@ -207,7 +209,10 @@ class EntryArchive {
       where: 'note_id = ? AND name LIKE ?',
       whereArgs: [noteId, 'followup-%.wav'],
     );
-    final n = taken.length + 1;
+    var n = taken.length + 1;
+    while (fileOf(noteId, 'followup-$n.wav').existsSync()) {
+      n++;
+    }
     final audio = 'followup-$n.wav';
     final files = [
       await _writeOnce(
@@ -281,12 +286,12 @@ class EntryArchive {
   }
 
   Future<ImportResult> importLastEntry() async {
-    final wav = File('${root.path}/last-entry.wav');
+    final wav = File('${root.path}/$lastEntryWav');
     if (!wav.existsSync() || wav.lengthSync() <= wavHeaderBytes) {
       return const ImportResult(ImportOutcome.nothingToImport);
     }
     final hash = (await _describe(audioFile, wav)).sha256;
-    final source = 'last-entry.wav sha256=$hash';
+    final source = '$lastEntryWav sha256=$hash';
     final done = await _db.query(
       'imports',
       columns: ['note_id'],
@@ -301,7 +306,7 @@ class EntryArchive {
     }
 
     final noteId = 'import-${hash.substring(0, 16)}';
-    final json = File('${root.path}/last-entry.json');
+    final json = File('${root.path}/$lastEntryJson');
     final copies = [
       await _copyVerified(noteId, audioFile, wav),
       if (json.existsSync()) await _copyVerified(noteId, sentencesFile, json),

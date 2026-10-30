@@ -86,6 +86,7 @@ class RecordingSession extends ChangeNotifier {
   String _checked = '';
   int _checks = 0;
   String? _matched;
+  String? _savedNoteId;
 
   RecordingPhase get phase => _phase;
   bool get hasList => list != null;
@@ -94,6 +95,7 @@ class RecordingSession extends ChangeNotifier {
   bool get isOpen => _phase == RecordingPhase.listening || isPaused;
   Duration get elapsed => _elapsed.elapsed;
   String? get matchedTopic => _matched;
+  String? get savedNoteId => _savedNoteId;
 
   String get transcript => speech.transcript.value.trim();
 
@@ -277,6 +279,7 @@ class RecordingSession extends ChangeNotifier {
         sentences: List.of(_sentences),
         words: speech.words,
       );
+      _savedNoteId = target.noteId;
       await _finalCheck();
       return _recordFollowUp(target, audio);
     }
@@ -285,6 +288,7 @@ class RecordingSession extends ChangeNotifier {
       sentences: List.of(_sentences),
       words: speech.words,
     );
+    _savedNoteId = noteId;
     await _finalCheck();
     final asked = visibleTopics;
     await book.saveRecorded(
@@ -347,6 +351,7 @@ class RecordingSession extends ChangeNotifier {
         covered: true,
         quote: t.quote,
       );
+      await book.setTopicCovered(target.noteId, position, null);
     }
     await book.appendTranscript(target.noteId, transcript);
     await book.addPulled(target.noteId, List.of(pulled));
@@ -408,7 +413,6 @@ class RecordingSession extends ChangeNotifier {
   Future<void> _tick({bool force = false}) async {
     if (_judging || !_watching) return;
     final asked = [for (final t in visibleTopics) t.item];
-    if (asked.isEmpty) return;
     final full = transcript;
     if (full.isEmpty) return;
     if (!force) {

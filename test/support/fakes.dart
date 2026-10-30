@@ -171,6 +171,13 @@ class FakeEngine implements CoverageEngine {
   Future<void> end() async {}
 }
 
+class EndFailsEngine extends FakeEngine {
+  EndFailsEngine([super.answers]);
+
+  @override
+  Future<void> end() async => throw StateError('the last check failed');
+}
+
 class FakeAudioOut implements AudioOut {
   final StreamController<Duration> _position = StreamController.broadcast();
   final StreamController<bool> _playing = StreamController.broadcast();

@@ -249,6 +249,47 @@ void main() {
       expect(await tester.runAsync(h.archive.notes), isEmpty);
     });
 
+    Future<void> openRecording(WidgetTester tester, TalkingPointList? list) async {
+      await show(tester, Builder(
+        builder: (context) => TextButton(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => RecordingScreen(list: list)),
+          ),
+          child: const Text('open'),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await settle(tester);
+    }
+
+    testWidgets('a second Finish tap in the same frame still opens the Summary', (tester) async {
+      final list = await tester.runAsync(listOf);
+      await openRecording(tester, list);
+      h.speech.say('met with rick over at springsteen trucking');
+      await tester.tap(find.bySemanticsLabel('Finish note'));
+      await tester.tap(find.bySemanticsLabel('Finish note'));
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Nothing was recorded.'), findsNothing);
+      expect(find.byType(SummaryScreen), findsOneWidget);
+      expect(await tester.runAsync(h.archive.notes), hasLength(1));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a failed last check still opens the saved note', (tester) async {
+      h.engine = EndFailsEngine();
+      final list = await tester.runAsync(listOf);
+      await openRecording(tester, list);
+      h.speech.say('met with rick over at springsteen trucking');
+      await tester.tap(find.bySemanticsLabel('Finish note'));
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Saved the recording, but couldn’t finish the note.'), findsOneWidget);
+      expect(find.byType(RecordingScreen), findsNothing);
+      expect(find.byType(SummaryScreen), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('No list header: timer, words, tasks, company, contact', (tester) async {
       h.readPulled = (_) => const [sampleCompany, sampleKaren, sampleMessage];
       await show(tester, const RecordingScreen(list: null));
