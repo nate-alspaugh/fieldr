@@ -95,6 +95,8 @@ lib/
 ├── widgets/parts.dart          the design's shared parts (rows, buttons, sheets)
 ├── app_services.dart           what every screen reads (store, speech, engine, player)
 ├── recording_session.dart      one note being recorded: checks, pause, calls, save
+├── recording_control.dart      the lock-screen and notification Stop control
+├── cloud_backup.dart           keeps notes out of phone cloud backups
 ├── note_book.dart              lists, topics, note details, edits, undo log (database)
 ├── note_book_schema.dart       the step 3 tables (database version 2)
 ├── note_models.dart            lists, topics, pulled items, topic results, lines
@@ -135,12 +137,13 @@ Every recording is kept as its own note. Nothing is overwritten.
 <files>/notes/<note-id>/audio.wav        16 kHz, 16-bit, mono WAV, written once
                         sentences.json   recognizer sentences with their times
                         words.json       each word with when it was spoken
-                        followup-1.wav   a follow-up recorded from Summary, plus
+                        followup-<n>.wav each follow-up recorded from Summary, plus
                                          its own -sentences.json and -words.json
 ```
 
 - Deleting a note in the app hides it from Entries. Its folder and audio stay on disk.
-
+- Notes, the database and the log are kept out of Google auto-backup and iCloud
+  backup. `CloudBackup.setAllowed` lets them in; no screen calls it yet.
 - `<files>` is the app's external files folder on Android (reachable with
   `adb pull`) and Application Support on iOS and macOS.
 - The database (`fieldr.db`, in Application Support) lists the notes and each file's
@@ -154,7 +157,8 @@ Every recording is kept as its own note. Nothing is overwritten.
 
 The capture loop works: streaming transcription, live coverage checkmarks with proof
 quotes, and an end-of-entry report of what got missed. Every recording is saved as a
-note. Follow-up extraction and search are not built yet.
+note, and Entries searches what was said. The AI-written summary and follow-up
+extraction are not built yet.
 
 ## Licence
 
