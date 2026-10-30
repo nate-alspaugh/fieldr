@@ -217,9 +217,22 @@ class _StopRow extends StatelessWidget {
         ],
       );
     } else if (stop.moved) {
-      detail = Text(
-        '${from == null ? 'Anytime' : clockText(from)} → ${clockText(stop.to)}',
-        style: t.secondary.copyWith(color: green),
+      detail = Semantics(
+        label: '${from == null ? 'Anytime' : clockText(from)} to ${clockText(stop.to)}',
+        excludeSemantics: true,
+        child: Wrap(
+          key: ValueKey('moved-${stop.stop.task.id}'),
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(from == null ? 'Anytime' : clockText(from),
+                style: t.secondary.copyWith(color: green)),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: t.s4),
+              child: Icon(Icons.arrow_forward, size: 16, color: green),
+            ),
+            Text(clockText(stop.to), style: t.secondary.copyWith(color: green)),
+          ],
+        ),
       );
     } else {
       detail = Text(clockText(stop.to), style: t.secondary);

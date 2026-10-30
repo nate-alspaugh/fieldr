@@ -136,8 +136,14 @@ void main() {
       expect(inSheet('Pick up tread gauge'), findsNothing);
       expect(inSheet('Call Maya Chen'), findsNothing);
       expect(inSheet('11:15 AM · fixed time'), findsOneWidget);
-      expect(inSheet('2:30 PM → 1:00 PM'), findsOneWidget);
-      expect(inSheet('1:00 PM → 2:30 PM'), findsOneWidget);
+      List<String?> moved(PulledTask t) => tester
+          .widgetList<Text>(find.descendant(
+              of: find.byKey(ValueKey('moved-${t.id}')),
+              matching: find.byType(Text)))
+          .map((w) => w.data)
+          .toList();
+      expect(moved(northside), ['2:30 PM', '1:00 PM']);
+      expect(moved(riverside), ['1:00 PM', '2:30 PM']);
       expect(inSheet('1.4 mi'), findsOneWidget);
       expect(inSheet('Calls, texts and emails keep their times.'),
           findsOneWidget);
@@ -211,6 +217,23 @@ void main() {
     await show(tester, const Scaffold(body: YourDayScreen()));
 
     expect(find.text('Visit · 1.4 mi · 88 Oak St'), findsOneWidget);
+    await add(TaskKind.visit, 'later',
+        at: const ClockTime(15, 0),
+        businessId: await business('Northside Paving', oakwoodSpot));
+    await tester.runAsync(() => h.book.addTask(PulledTask(
+          ref: 'T0',
+          kind: TaskKind.visit,
+          checkOnIt: false,
+          businessId: null,
+          day: DateTime(2026, 10, 29),
+          bucket: TimeBucket.none,
+          what: 'no address yet',
+          why: '',
+          createdAt: h.now,
+          sources: const [],
+        )));
+    await settle(tester);
+    expect(find.text('Visit · 1.4 mi'), findsOneWidget);
     await tester.tap(find.byKey(const Key('up-next-directions')));
     await settle(tester);
 

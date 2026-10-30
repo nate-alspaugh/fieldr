@@ -237,7 +237,7 @@ class _YourDayScreenState extends State<YourDayScreen> {
   String? _openDetail(PulledTask task) {
     final miles = task.kind == TaskKind.visit ? _milesTo(task) : null;
     if (miles == null) return null;
-    return '${TaskText.subtitle(task, company: _company(task))} · $miles';
+    return 'Visit · $miles';
   }
 
   String? _doneDetail(PulledTask task) {
@@ -527,7 +527,13 @@ class _YourDayScreenState extends State<YourDayScreen> {
             ],
           ),
           SizedBox(height: t.s16),
-          Text(title, style: t.title),
+          Row(
+            children: [
+              Expanded(child: Text(title, style: t.title)),
+              SizedBox(width: t.s8),
+              TickCircle(done: false, onTap: () => _tick(task), what: title),
+            ],
+          ),
           SizedBox(height: t.s4),
           Text(
             [
@@ -561,7 +567,7 @@ class _YourDayScreenState extends State<YourDayScreen> {
                 onTap: () => _recordVisit(task),
                 label: 'Record this visit',
                 child: Container(
-                  width: 64,
+                  width: 56,
                   height: 52,
                   decoration: BoxDecoration(
                     color: t.bg,
@@ -576,7 +582,7 @@ class _YourDayScreenState extends State<YourDayScreen> {
                 label: 'Directions to $title',
                 child: Container(
                   key: const Key('up-next-directions'),
-                  width: 52,
+                  width: 56,
                   height: 52,
                   decoration: BoxDecoration(
                     color: t.bg,
@@ -585,8 +591,6 @@ class _YourDayScreenState extends State<YourDayScreen> {
                   child: Icon(Icons.near_me_outlined, color: t.ink),
                 ),
               ),
-              SizedBox(width: t.s8),
-              TickCircle(done: false, onTap: () => _tick(task), what: title),
             ],
           ),
         ],
