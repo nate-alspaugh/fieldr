@@ -75,6 +75,7 @@ abstract class CoverageEngine {
     String transcript,
     List<ChecklistItem> items, {
     TaskAsk? tasks,
+    List<int> sentenceEnds = const [],
   });
 
   Future<void> end();

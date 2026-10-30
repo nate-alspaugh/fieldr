@@ -51,6 +51,7 @@ class _EntryScreenState extends State<EntryScreen> {
 
   final PulledSoFar _pulled = PulledSoFar();
   final List<int> _sentenceEndMs = [];
+  final List<int> _sentenceEnds = [];
   List<PulledTask> _book = const [];
   List<Person> _directory = const [];
   List<String> _recentPeople = const [];
@@ -203,6 +204,7 @@ class _EntryScreenState extends State<EntryScreen> {
     _spoken.clear();
     _snapshots.clear();
     _sentenceEndMs.clear();
+    _sentenceEnds.clear();
     _pulled.clear();
     _taskedSentences = 0;
     _taskedChars = 0;
@@ -376,6 +378,7 @@ class _EntryScreenState extends State<EntryScreen> {
   void _rememberSentence(String sentence, double atSec) {
     _spoken.add(Spoken(atSec: atSec, text: sentence));
     _sentenceEndMs.add(_nowMs);
+    _sentenceEnds.add(_asr.committedText.length);
   }
 
   TaskAsk? _taskAsk() {
@@ -414,7 +417,7 @@ class _EntryScreenState extends State<EntryScreen> {
   void _applyTasks(TaskReply reply, TaskAsk ask, int landedAt, int sentences) {
     final endedAt = _sentenceEndMs[sentences - 1];
     String timing(String quote) {
-      final said = _asr.spokenAtMs(quote);
+      final said = _asr.spokenAtMs(quote, latest: true);
       return 'sentenceEndAt=${endedAt}ms shownAt=${landedAt}ms '
           'afterSentence=${landedAt - endedAt}ms'
           '${said == null ? '' : ' saidAt=${said}ms afterSpeech=${landedAt - said}ms'}';
@@ -426,7 +429,7 @@ class _EntryScreenState extends State<EntryScreen> {
         ask: ask,
         ref: 'T${_nextRef++}',
         quote: line.quote,
-        saidAtMs: _asr.spokenAtMs(line.quote),
+        saidAtMs: _asr.spokenAtMs(line.quote, latest: true),
         now: DateTime.now(),
       );
       _pulled.add(task);
@@ -443,7 +446,10 @@ class _EntryScreenState extends State<EntryScreen> {
       }
       _pulled.merged(
         task,
-        TaskSource(quote: same.quote, saidAtMs: _asr.spokenAtMs(same.quote)),
+        TaskSource(
+          quote: same.quote,
+          saidAtMs: _asr.spokenAtMs(same.quote, latest: true),
+        ),
       );
       DiagLog.line('FNTASK same ${task.ref} id=${task.id} '
           'quote="${same.quote}" ${timing(same.quote)}');
@@ -502,7 +508,8 @@ class _EntryScreenState extends State<EntryScreen> {
     final sentences = _spoken.length;
     final committedChars = _asr.committedText.length;
     try {
-      final result = await _engine.check(full, items, tasks: ask);
+      final result = await _engine.check(full, items,
+          tasks: ask, sentenceEnds: List.of(_sentenceEnds));
       _judged++;
       if (ask != null) {
         _taskedSentences = sentences;

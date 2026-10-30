@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:field_note_capture/checklist_source.dart';
 import 'package:field_note_capture/coverage_checklist.dart';
+import 'package:field_note_capture/coverage_engine.dart';
 import 'package:field_note_capture/engines/reread_engine.dart';
 import 'package:field_note_capture/judge_model.dart';
 import 'package:field_note_capture/people.dart';
@@ -141,13 +142,39 @@ void main() {
         said = s;
         expect((await engine.check(s, items)).hits, isEmpty, reason: s);
       }
-      expect((await engine.check(growing.last, items)).hits, isEmpty,
+      final full = growing.last;
+      expect(
+          (await engine.check(full, items, sentenceEnds: [full.length])).hits,
+          isEmpty,
+          reason: 'the fresh confirm once the sentence ended');
+      expect(
+          (await engine.check(full, items, sentenceEnds: [full.length])).hits,
+          isEmpty,
           reason: 'the Stop check');
-      expect(judge.asked.where(isConfirm), hasLength(5));
+      expect(judge.asked.where(isConfirm), hasLength(6));
+    });
+
+    test('a refusal holds for any other phrase of the same unfinished sentence',
+        () async {
+      const said =
+          'before and i forget i have to file my mileage report by the end of the day';
+      var quote = 'before and i forget';
+      final judge = FakeJudge((p) => isConfirm(p)
+          ? (quote == 'before and i forget' ? 'NONE' : 'Contact')
+          : 'Contact | $quote');
+      final engine = RereadEngine(judge);
+      await engine.begin(items);
+
+      expect((await engine.check('before and i forget i have', items)).hits,
+          isEmpty);
+      quote = 'file my mileage report by the end of the day';
+      expect((await engine.check(said, items)).hits, isEmpty);
+      expect(judge.asked.where(isConfirm), hasLength(2));
     });
 
     test('a later sentence gets its own vote and can prove that topic',
         () async {
+      const first = 'before and i forget i have to file my mileage report';
       const later = 'met with rick over at springsteen trucking';
       var quote = '';
       final judge = FakeJudge((p) => isConfirm(p)
@@ -158,34 +185,50 @@ void main() {
 
       quote = 'before and i forget';
       await engine.check(quote, items);
-      quote = 'before and i forget i have to file my mileage report';
+      quote = first;
       await engine.check(quote, items);
       quote = later;
-      final result = await engine.check(
-          'before and i forget i have to file my mileage report $later', items);
+      final result = await engine.check('$first $later', items,
+          sentenceEnds: [first.length]);
 
       expect(result.hits.single.quote, later);
       expect(judge.asked.where(isConfirm), hasLength(3));
     });
 
-    test('one refusal before the proving words are said does not block them',
-        () async {
+    Future<List<TopicHit>> headingBack(List<String> fragments) async {
+      const said = 'it was a good talk and i am heading back next wednesday';
       const proving = 'i am heading back next wednesday';
-      var quote = 'heading back';
+      var quote = '';
       final judge = FakeJudge((p) => isConfirm(p)
           ? (p.contains('"$proving"') ? 'Next visit' : 'NONE')
           : 'Next visit | $quote');
       final engine = RereadEngine(judge);
       await engine.begin(items);
 
-      expect((await engine.check('it was a good talk and i am heading back',
-              items))
-          .hits, isEmpty);
+      for (final fragment in fragments) {
+        quote = fragment;
+        expect((await engine.check(said, items)).hits, isEmpty,
+            reason: fragment);
+      }
       quote = proving;
-      final result =
-          await engine.check('it was a good talk and $proving', items);
+      expect((await engine.check(said, items)).hits, isEmpty,
+          reason: 'held while the sentence is still being said');
+      return (await engine.check(said, items, sentenceEnds: [said.length]))
+          .hits;
+    }
 
-      expect(result.hits.single.quote, proving);
+    test('a fragment refused before the proving words are said is proved at '
+        'the sentence end (clip-11s)', () async {
+      expect((await headingBack(['heading back'])).single.quote,
+          'i am heading back next wednesday');
+    });
+
+    test('two refused fragments do not block a proof confirmed again at the '
+        'sentence end', () async {
+      expect((await headingBack(['heading back', 'heading back next']))
+              .single
+              .quote,
+          'i am heading back next wednesday');
     });
   });
 
@@ -295,13 +338,15 @@ void main() {
         RereadEngine(FakeJudge((_) => '')).promptFor('word', pending(), ask));
     final window =
         ((estimate + RereadEngine.taskReplyTokens) / 0.75).ceil();
-    final judge = FakeJudge((p) => 'NONE', tokens: (_) => window - 100);
+    final measured = window - 100;
+    final judge = FakeJudge((p) => 'NONE', tokens: (_) => measured);
     final engine = RereadEngine(judge, windowTokens: window);
     await engine.begin(items);
 
     await engine.check('word', items, tasks: ask);
 
-    expect(judge.caps.last, 100);
+    expect(measured + judge.caps.last,
+        window - RereadEngine.replyMarginTokens);
     expect(judge.calls, ['open', 'tokenize', 'close', 'open', 'ask', 'close']);
   });
 

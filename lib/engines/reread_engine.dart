@@ -13,11 +13,12 @@ class RunningSummary {
 }
 
 class _Vote {
-  const _Vote(this.label, this.start, this.end, this.yes);
+  const _Vote(this.label, this.start, this.end, this.sentence, this.yes);
 
   final String label;
   final int start;
   final int end;
+  final int sentence;
   final bool yes;
 
   bool overlaps(_Vote other) =>
@@ -36,6 +37,7 @@ class RereadEngine implements CoverageEngine {
   static const int refoldAboveChars = 900;
   static const int topicReplyTokens = 64;
   static const int minReplyTokens = 64;
+  static const int replyMarginTokens = 16;
   static const int taskReplyTokens = 256;
   static const int confirmReplyTokens = 8;
   static const int summaryReplyTokens = 120;
@@ -221,6 +223,7 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     String transcript,
     List<ChecklistItem> items, {
     TaskAsk? tasks,
+    List<int> sentenceEnds = const [],
   }) async {
     final asking = _asking(items);
     if (asking.isEmpty && tasks == null) return CheckResult.nothing;
@@ -246,11 +249,12 @@ Write a short summary of it in under 80 words. Keep every name, company, product
       }
     }
     final sized = size.tokens;
-    final replyCap = sized + maxOut <= windowTokens
+    final room = windowTokens - replyMarginTokens - sized;
+    final replyCap = maxOut <= room
         ? maxOut
-        : windowTokens - sized < minReplyTokens
+        : room < minReplyTokens
             ? minReplyTokens
-            : windowTokens - sized;
+            : room;
     final turn = await _judge.open(maxOutputTokens: replyCap);
     final setupMs = sw.elapsedMilliseconds;
     final Reply reply;
@@ -281,8 +285,8 @@ Write a short summary of it in under 80 words. Keep every name, company, product
       final item = asking.firstWhere((i) => i.label == hit.label);
       if (item.evidence != exact) {
         final confirming = Stopwatch()..start();
-        final ok =
-            await _confirms(item, exact, transcript.indexOf(exact), items);
+        final ok = await _confirms(
+            item, exact, transcript.indexOf(exact), sentenceEnds, items);
         confirmMs += confirming.elapsedMilliseconds;
         if (!ok) {
           refused.add('${hit.label}<-"${Quotes.clip(exact)}"');
@@ -401,10 +405,21 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     ChecklistItem item,
     String quote,
     int at,
+    List<int> sentenceEnds,
     List<ChecklistItem> topics,
   ) async {
-    final vote = _votes['${item.label}|$quote'] ??=
-        await _vote(item, quote, at, topics);
+    final end = at + quote.length;
+    final sentence = sentenceEnds.where((e) => e < end).length;
+    final ended = sentence < sentenceEnds.length;
+    final vote = _votes['${item.label}|$quote|$ended'] ??=
+        _Vote(item.label, at, end, sentence, await _asks(item, quote, topics));
+    if (!ended) {
+      return vote.yes &&
+          !_votes.values.any((other) =>
+              other.label == vote.label &&
+              other.sentence == sentence &&
+              !other.yes);
+    }
     var balance = 0;
     for (final other in _votes.values) {
       if (other.overlaps(vote)) balance += other.yes ? 1 : -1;
@@ -412,10 +427,9 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     return vote.yes && balance >= 0;
   }
 
-  Future<_Vote> _vote(
+  Future<bool> _asks(
     ChecklistItem item,
     String quote,
-    int at,
     List<ChecklistItem> topics,
   ) async {
     final prompt = confirmTemplate
@@ -433,7 +447,7 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     DiagLog.line('FNCONFIRM ${item.label} ${yes ? 'yes' : 'no'} '
         'picked=${picked.isEmpty ? 'none' : picked.first.label} '
         '${reply.millis}ms quote="$quote" raw="${Quotes.clip(reply.text)}"');
-    return _Vote(item.label, at, at + quote.length, yes);
+    return yes;
   }
 
   Future<void> _summarize(String transcript, int sized) async {
