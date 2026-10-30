@@ -73,6 +73,7 @@ class _EntryScreenState extends State<EntryScreen> {
   static const int _macReplays = int.fromEnvironment('FN_MAC_REPLAYS');
   static const int _minJudgeChars = 12;
   static const int _bookShown = 8;
+  static const int _openShown = 12;
 
   bool _replaying = false;
   bool _finalising = false;
@@ -394,10 +395,13 @@ class _EntryScreenState extends State<EntryScreen> {
             (t.person == null || names.contains(t.person)))
           t,
     ].take(_bookShown).toList().reversed;
+    final open = [...fromBook, ..._pulled.tasks];
     return TaskAsk(
       calendar: _calendar,
       people: people,
-      open: [...fromBook, ..._pulled.tasks],
+      open: open.length > _openShown
+          ? open.sublist(open.length - _openShown)
+          : open,
       newPart: newPart,
     );
   }

@@ -163,6 +163,24 @@ void main() {
     });
   });
 
+  test('a prompt that leaves too little room shrinks the reply cap to fit',
+      () async {
+    final judge = FakeJudge((p) => 'NONE', tokens: (p) => 1900);
+    final engine = RereadEngine(judge, windowTokens: 2048);
+    await engine.begin(items);
+    await engine.check(
+      'word',
+      items,
+      tasks: TaskAsk(
+        calendar: TaskCalendar(DateTime(2026, 10, 29)),
+        people: const [],
+        open: const [],
+        newPart: 'word',
+      ),
+    );
+    expect(judge.caps.last, 2048 - 1900);
+  });
+
   test('past 80% of the window the older part folds into a running summary',
       () async {
     final long = List.filled(300, 'word').join(' ');

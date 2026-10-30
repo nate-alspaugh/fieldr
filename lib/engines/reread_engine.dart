@@ -22,6 +22,7 @@ class RereadEngine implements CoverageEngine {
   static const int keepNewestChars = 300;
   static const int refoldAboveChars = 900;
   static const int topicReplyTokens = 64;
+  static const int minReplyTokens = 64;
   static const int taskReplyTokens = 256;
   static const int confirmReplyTokens = 8;
   static const int summaryReplyTokens = 120;
@@ -227,6 +228,14 @@ Write a short summary of it in under 80 words. Keep every name, company, product
       turn = await _judge.open(maxOutputTokens: maxOut);
       promptTokens = await turn.sizeInTokens(prompt);
     }
+    var replyCap = maxOut;
+    if (promptTokens + maxOut > windowTokens) {
+      await turn.close();
+      replyCap = windowTokens - promptTokens < minReplyTokens
+          ? minReplyTokens
+          : windowTokens - promptTokens;
+      turn = await _judge.open(maxOutputTokens: replyCap);
+    }
     final setupMs = sw.elapsedMilliseconds;
     final Reply reply;
     try {
@@ -286,6 +295,7 @@ Write a short summary of it in under 80 words. Keep every name, company, product
         '${summarizedMs > 0 ? 'summarizedMs=$summarizedMs ' : ''}'
         '${usedSummary ? 'summaryUpTo=${_summary!.upTo} ' : ''}'
         '${promptTokens + maxOut > switchAt * windowTokens ? 'overBudget ' : ''}'
+        '${replyCap < maxOut ? 'replyCap=$replyCap ' : ''}'
         'asked=${[for (final i in asking) i.label]} '
         'hits=${[for (final h in hits) h.label]} open=${_open.toList()} '
         '${rejected.isEmpty ? '' : 'rejected=$rejected '}'
