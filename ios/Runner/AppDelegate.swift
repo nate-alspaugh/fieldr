@@ -272,19 +272,24 @@ final class PhoneCalendar {
       result(nil)
     case "read":
       let ids = args["eventIds"] as? [String] ?? []
+      result(ids.compactMap { store.event(withIdentifier: $0) }.map(PhoneCalendar.row))
+    case "startingAt":
+      guard let id = args["calendarId"] as? String,
+        let target = store.calendar(withIdentifier: id)
+      else {
+        result([])
+        return
+      }
+      let allDay = args["allDay"] as? Bool ?? false
+      let startMs = (args["startMs"] as? NSNumber)?.int64Value ?? 0
+      let start = PhoneCalendar.date(Double(startMs), allDay: allDay)
+      let found = store.events(
+        matching: store.predicateForEvents(
+          withStart: start, end: start.addingTimeInterval(60), calendars: [target]))
       result(
-        ids.compactMap { store.event(withIdentifier: $0) }.map {
-          [
-            "id": $0.eventIdentifier ?? "",
-            "calendarId": $0.calendar.calendarIdentifier,
-            "startMs": PhoneCalendar.ms($0.startDate, allDay: $0.isAllDay),
-            "endMs": PhoneCalendar.ms(
-              $0.isAllDay ? Calendar.current.date(byAdding: .day, value: 1, to: $0.endDate.startOfDay)! : $0.endDate,
-              allDay: $0.isAllDay),
-            "allDay": $0.isAllDay,
-            "title": $0.title ?? "",
-          ] as [String: Any]
-        })
+        found.filter {
+          $0.isAllDay == allDay && PhoneCalendar.ms($0.startDate, allDay: allDay) == startMs
+        }.map(PhoneCalendar.row))
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -308,6 +313,21 @@ final class PhoneCalendar {
     } catch {
       result(FlutterError(code: "calendar_failed", message: error.localizedDescription, details: nil))
     }
+  }
+
+  private static func row(_ event: EKEvent) -> [String: Any] {
+    [
+      "id": event.eventIdentifier ?? "",
+      "calendarId": event.calendar.calendarIdentifier,
+      "startMs": ms(event.startDate, allDay: event.isAllDay),
+      "endMs": ms(
+        event.isAllDay
+          ? Calendar.current.date(byAdding: .day, value: 1, to: event.endDate.startOfDay)!
+          : event.endDate,
+        allDay: event.isAllDay),
+      "allDay": event.isAllDay,
+      "title": event.title ?? "",
+    ]
   }
 
   private static var utc: Calendar {

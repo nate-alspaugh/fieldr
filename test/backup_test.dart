@@ -376,12 +376,12 @@ void main() {
     expect((await other.book.detail(ids.first))!.title, 'Springsteen visit');
   });
 
-  test('a copy that fails part way keeps the recordings already copied '
-      'and adds no note', () async {
+  test('a copy that fails part way keeps the recordings already copied, '
+      'and Retry adds only what is missing', () async {
     final ids = await fill(phone);
     final backup = await backUp(phone);
-    final blocker = 'notes/${ids.last}';
-    File('${other.archive.root.path}/$blocker').createSync(recursive: true);
+    final root = other.archive.root.path;
+    final blocker = File('$root/notes/${ids.last}')..createSync(recursive: true);
     final rows = await rowCounts(other.archive);
 
     await expectLater(
@@ -390,15 +390,86 @@ void main() {
     );
 
     expect(await rowCounts(other.archive), rows);
+    final source = await hashesUnder(phone.archive.root);
     final first = {
-      for (final e in (await hashesUnder(phone.archive.root)).entries)
+      for (final e in source.entries)
         if (e.key.startsWith('notes/${ids.first}/')) e.key: e.value,
     };
     expect(first, isNotEmpty);
     expect(
-      (await hashesUnder(other.archive.root))..remove(blocker),
+      (await hashesUnder(other.archive.root))..remove('notes/${ids.last}'),
       first,
     );
+
+    blocker.deleteSync();
+    final copied = [
+      for (final path in first.keys)
+        File('$root/$path')..setLastModifiedSync(DateTime(2020)),
+    ];
+    final cut = File('$root/notes/${ids.last}/audio.wav.part')
+      ..createSync(recursive: true)
+      ..writeAsBytesSync([1, 2, 3]);
+
+    final retry = await restoreInto(other, backup);
+
+    expect(retry.added, 2);
+    expect(retry.keptBoth, 0);
+    for (final f in copied) {
+      expect(f.lastModifiedSync(), DateTime(2020), reason: f.path);
+    }
+    expect(cut.readAsBytesSync(), [1, 2, 3]);
+    expect(
+      (await hashesUnder(other.archive.root))
+        ..remove('notes/${ids.last}/audio.wav.part'),
+      source,
+    );
+    expect((await other.book.detail(ids.first))!.title, 'Springsteen visit');
+  });
+
+  test('a leftover folder that is not this note is left alone', () async {
+    final ids = await fill(phone);
+    final stray = File('${other.archive.root.path}/notes/${ids.first}/audio.wav')
+      ..createSync(recursive: true)
+      ..writeAsBytesSync([9, 9, 9]);
+
+    final report = await restoreInto(other, await backUp(phone));
+
+    expect(report.added, 2);
+    expect(report.keptBoth, 1);
+    expect(stray.readAsBytesSync(), [9, 9, 9]);
+    expect(
+      (await other.book.detail('${ids.first}-restored-1'))!.title,
+      'Springsteen visit',
+    );
+  });
+
+  test('two different people with one name stay two people', () async {
+    final store = phone.archive.directory;
+    await store.savePerson(const Person(name: 'Mike Johnson', phone: '555-0101'));
+    await store.savePerson(const Person(name: 'Mike Johnson', phone: '555-0202'));
+    await store.saveBusiness(Business(name: 'Acme Inc', createdAt: phone.now));
+    await store.saveBusiness(
+      Business(name: 'ACME', address: '9 Dock Rd', createdAt: phone.now),
+    );
+    final backup = await backUp(phone);
+
+    await restoreInto(other, backup);
+
+    final directory = other.archive.directory;
+    expect(
+      [
+        for (final p in await directory.people())
+          if (p.name == 'Mike Johnson') p.phone,
+      ],
+      unorderedEquals(['555-0101', '555-0202']),
+    );
+    expect(
+      (await directory.businesses()).map((b) => b.name),
+      unorderedEquals(['Acme Inc', 'ACME']),
+    );
+    final rows = await rowCounts(other.archive);
+    await restoreInto(other, backup);
+    expect(await rowCounts(other.archive), rows);
   });
 
   test('one changed byte stops the restore before anything is added', () async {

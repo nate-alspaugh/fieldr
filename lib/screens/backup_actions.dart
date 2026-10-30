@@ -122,13 +122,14 @@ Future<void> runRestore(BuildContext context) async {
   if (sheet.isActive) navigator.removeRoute(sheet);
   if (!context.mounted) return;
   if (failure != null) {
+    const kept = 'No notes were added. Any files copied before it stopped '
+        'stay on this phone, and Retry adds only what’s missing.';
     await _showFailure(
       context,
       title: 'That file couldn’t be restored',
       body: failure is BackupBroken
-          ? '${_sentence(failure.reason)}. No notes were added, and nothing '
-              'here was changed.'
-          : 'No notes were added, and nothing here was changed.',
+          ? '${_sentence(failure.reason)}. $kept'
+          : kept,
       retry: () => runRestore(context),
     );
     return;

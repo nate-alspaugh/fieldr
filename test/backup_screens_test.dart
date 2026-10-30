@@ -160,6 +160,11 @@ void main() {
       await waitFor(tester, find.text('That file couldn’t be restored'));
       expect(find.text('That file couldn’t be restored'), findsOneWidget);
       expect(find.textContaining('No notes were added'), findsOneWidget);
+      expect(
+        find.textContaining('Any files copied before it stopped stay on this phone'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('nothing here was changed'), findsNothing);
     });
   });
 

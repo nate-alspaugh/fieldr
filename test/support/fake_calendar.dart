@@ -82,6 +82,16 @@ class FakePhoneCalendar implements PhoneCalendar {
         for (final id in eventIds)
           if (events.containsKey(id)) id: events[id]!,
       };
+
+  @override
+  Future<List<PhoneEvent>> startingAt(String calendarId, EventTime time) async =>
+      [
+        for (final e in events.values)
+          if (e.calendarId == calendarId &&
+              e.time.allDay == time.allDay &&
+              e.time.startMs == time.startMs)
+            e,
+      ];
 }
 
 class FakeWhereabouts implements Whereabouts {

@@ -66,18 +66,28 @@ class ChannelPhoneCalendar implements PhoneCalendar {
     final rows = await _channel
             .invokeListMethod<Map>('read', {'eventIds': eventIds}) ??
         const [];
-    return {
-      for (final r in rows)
-        r['id']! as String: PhoneEvent(
-          id: r['id']! as String,
-          calendarId: r['calendarId']! as String,
-          title: r['title'] as String? ?? '',
-          time: EventTime.fromMs(
-            (r['startMs']! as num).toInt(),
-            (r['endMs']! as num).toInt(),
-            allDay: r['allDay'] == true,
-          ),
-        ),
-    };
+    return {for (final r in rows) r['id']! as String: _event(r)};
   }
+
+  @override
+  Future<List<PhoneEvent>> startingAt(String calendarId, EventTime time) async {
+    final rows = await _channel.invokeListMethod<Map>('startingAt', {
+          'calendarId': calendarId,
+          'startMs': time.startMs,
+          'allDay': time.allDay,
+        }) ??
+        const [];
+    return [for (final r in rows) _event(r)];
+  }
+
+  static PhoneEvent _event(Map r) => PhoneEvent(
+        id: r['id']! as String,
+        calendarId: r['calendarId']! as String,
+        title: r['title'] as String? ?? '',
+        time: EventTime.fromMs(
+          (r['startMs']! as num).toInt(),
+          (r['endMs']! as num).toInt(),
+          allDay: r['allDay'] == true,
+        ),
+      );
 }

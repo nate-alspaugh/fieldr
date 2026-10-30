@@ -240,6 +240,10 @@ class DirectoryStore {
             where: 'business_id = ?', whereArgs: [businessId]);
         await txn.delete('note_links',
             where: 'business_id = ?', whereArgs: [businessId]);
+        await txn.delete('facts',
+            where: 'business_id = ?', whereArgs: [businessId]);
+        await txn.delete('client_tips',
+            where: 'business_id = ?', whereArgs: [businessId]);
         await txn.delete('businesses',
             where: 'id = ?', whereArgs: [businessId]);
       });

@@ -23,6 +23,8 @@ abstract class PhoneCalendar {
   Future<void> delete(String eventId);
 
   Future<Map<String, PhoneEvent>> read(List<String> eventIds);
+
+  Future<List<PhoneEvent>> startingAt(String calendarId, EventTime time);
 }
 
 class NoPhoneCalendar implements PhoneCalendar {
@@ -50,6 +52,10 @@ class NoPhoneCalendar implements PhoneCalendar {
   @override
   Future<Map<String, PhoneEvent>> read(List<String> eventIds) async =>
       const {};
+
+  @override
+  Future<List<PhoneEvent>> startingAt(String calendarId, EventTime time) async =>
+      const [];
 }
 
 @immutable
@@ -217,18 +223,24 @@ class CalendarSync extends ChangeNotifier {
     final calendar = await _store.chosen();
     if (calendar != null) {
       final linked = {for (final l in links) l.taskId};
+      final taken = {for (final l in links) l.eventId};
       for (final task in await book.tasks.openVisitsFrom(dayOf(now()))) {
         if (linked.contains(task.id)) continue;
         final time = visitTime(task);
-        final eventId = await phone.create(calendar.id, await _draft(task, time));
+        final draft = await _draft(task, time);
+        final already = (await phone.startingAt(calendar.id, time))
+            .where((e) => e.title == draft.title && !taken.contains(e.id))
+            .firstOrNull;
+        final eventId = already?.id ?? await phone.create(calendar.id, draft);
+        taken.add(eventId);
         await _store.saveLink(CalendarLink(
           taskId: task.id!,
           eventId: eventId,
           calendarId: calendar.id,
-          seen: time,
+          seen: already?.time ?? time,
           seenAt: now(),
         ));
-        created.add(task.id!);
+        if (already == null) created.add(task.id!);
       }
     }
     return SyncResult(

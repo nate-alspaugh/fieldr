@@ -351,7 +351,10 @@ class Restorer {
       for (var k = 1;
           haveIds.contains(newId) ||
               noteIds.containsValue(newId) ||
-              Directory('${archive.root.path}/notes/$newId').existsSync();
+              !await _freeOrHalfRestored(
+                Directory('${archive.root.path}/notes/$newId'),
+                files,
+              );
           k++) {
         newId = '$id-restored-$k';
       }
@@ -423,7 +426,6 @@ class Restorer {
             _topicKey(t),
         ]);
         if (listIds.contains(id) || listShapes.contains(shape)) continue;
-        listShapes.add(shape);
         final isDefault = list['is_default'] == 1 && !hasDefault;
         hasDefault = hasDefault || isDefault;
         await put('lists', {
@@ -453,7 +455,7 @@ class Restorer {
       final businessMap = <Object?, int>{};
       for (final b in await rows('businesses')) {
         final key = BusinessSpotter.companyKey(b['name']! as String);
-        businessMap[b['id']] = businessIds[key] ??= await put(
+        businessMap[b['id']] = businessIds[key] ?? await put(
           'businesses',
           {...b, 'origin_note': noteHere(b['origin_note'])}..remove('id'),
         );
@@ -467,7 +469,7 @@ class Restorer {
       };
       final personMap = <Object?, int>{};
       for (final p in await rows('people')) {
-        personMap[p['id']] = personIds[who(p)] ??= await put(
+        personMap[p['id']] = personIds[who(p)] ?? await put(
           'people',
           {
             ...p,
@@ -562,7 +564,6 @@ class Restorer {
               ),
           }..remove('id'),
         );
-        taskIds[taskKey(task)] = newTask;
         taskMap[task['id']] = newTask;
         for (final s in own) {
           await put('task_sources', {
@@ -649,10 +650,15 @@ class Restorer {
     File target,
     BackedUpFile want,
   ) async {
-    if (target.existsSync()) throw WriteOnceViolation(target.path);
+    if (target.existsSync()) {
+      if (await _same(target, want.bytes, want.sha256)) return;
+      throw WriteOnceViolation(target.path);
+    }
     target.parent.createSync(recursive: true);
-    final part = File('${target.path}.part');
-    if (part.existsSync()) throw WriteOnceViolation(part.path);
+    var part = File('${target.path}.part');
+    for (var k = 1; part.existsSync(); k++) {
+      part = File('${target.path}.$k.part');
+    }
     final sink = part.openWrite();
     final hash = HashingSink();
     await for (final chunk in body) {
@@ -667,11 +673,31 @@ class Restorer {
     }
     if (target.existsSync()) throw WriteOnceViolation(target.path);
     await part.rename(target.path);
-    final onDisk = await sha256OfFile(target);
-    if (target.lengthSync() != want.bytes || onDisk != want.sha256) {
+    if (!await _same(target, want.bytes, want.sha256)) {
       throw BackupBroken('${want.path} does not match after it was restored');
     }
   }
+
+  static Future<bool> _freeOrHalfRestored(
+    Directory folder,
+    List<Map<String, Object?>> files,
+  ) async {
+    if (!folder.existsSync()) return true;
+    for (final entry in folder.listSync(followLinks: false)) {
+      final name = entry.path.substring(folder.path.length + 1);
+      if (entry is File && name.endsWith('.part')) continue;
+      final want = files.where((f) => f['name'] == name).firstOrNull;
+      if (entry is! File ||
+          want == null ||
+          !await _same(entry, want['bytes']! as int, want['sha256']! as String)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static Future<bool> _same(File file, int bytes, String sha256) async =>
+      file.lengthSync() == bytes && await sha256OfFile(file) == sha256;
 
   static String _topicKey(Map<String, Object?> t) =>
       jsonEncode([t['name'], t['meaning']]);

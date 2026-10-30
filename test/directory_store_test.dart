@@ -9,6 +9,7 @@ import 'package:field_note_capture/entry_archive.dart';
 import 'package:field_note_capture/note_book.dart';
 import 'package:field_note_capture/note_models.dart';
 import 'package:field_note_capture/people.dart';
+import 'package:field_note_capture/remembered.dart';
 import 'package:field_note_capture/tasks.dart';
 
 void main() {
@@ -225,6 +226,53 @@ void main() {
     expect((await archive.tasks.task(taskId))!.businessId, isNull);
     expect((await archive.directory.person(ana))!.businessId, isNull);
     expect(await archive.directory.notesOf(businessId: biz), isEmpty);
+  });
+
+  test('removing a business also drops its facts and tips', () async {
+    final biz = await archive.directory.saveBusiness(riverside());
+    final ana = await archive.directory.savePerson(
+      Person(name: 'Ana Alvarez', businessId: biz),
+    );
+    final v = await note(1, kind: NoteKind.visit);
+    await archive.remembered.saveRun(
+      v,
+      FactRunOutcome.written,
+      [
+        Fact(
+          noteId: v,
+          businessId: biz,
+          text: 'Gate code changes monthly',
+          quote: 'the gate code changes every month',
+          createdAt: thursday,
+        ),
+        Fact(
+          noteId: v,
+          personId: ana,
+          text: 'Prefers texts',
+          quote: 'just text me',
+          createdAt: thursday,
+        ),
+      ],
+      at: thursday,
+    );
+    await archive.remembered.saveTips(
+      biz,
+      const TipsFor(
+        notesKey: '',
+        tips: [ClientTip(kind: TipKind.timing, title: 'Go early', detail: 'Before 9')],
+      ),
+      at: thursday,
+    );
+
+    await archive.directory.removeBusiness(biz);
+
+    expect(await archive.directory.business(biz), isNull);
+    expect(await archive.remembered.about(businessId: biz), isEmpty);
+    expect(await archive.remembered.tipsFor(biz), isNull);
+    expect(
+      (await archive.remembered.about(personId: ana)).single.text,
+      'Prefers texts',
+    );
   });
 
   test('a version 4 database gains the directory and keeps its people',

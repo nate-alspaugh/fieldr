@@ -26,6 +26,13 @@ class PhoneCalendar(private val resolver: ContentResolver) {
                     result.success(null)
                 }
                 "read" -> result.success(read(call.argument<List<String>>("eventIds")!!))
+                "startingAt" -> result.success(
+                    startingAt(
+                        call.argument<String>("calendarId")!!.toLong(),
+                        call.argument<Number>("startMs")!!.toLong(),
+                        call.argument<Boolean>("allDay") ?: false,
+                    ),
+                )
                 else -> result.notImplemented()
             }
         } catch (e: SecurityException) {
@@ -93,6 +100,19 @@ class PhoneCalendar(private val resolver: ContentResolver) {
 
     private fun read(eventIds: List<String>): List<Map<String, Any?>> {
         if (eventIds.isEmpty()) return emptyList()
+        return events(
+            "${Events._ID} IN (${eventIds.joinToString(",") { "?" }})",
+            eventIds.toTypedArray(),
+        )
+    }
+
+    private fun startingAt(calendarId: Long, startMs: Long, allDay: Boolean): List<Map<String, Any?>> =
+        events(
+            "${Events.CALENDAR_ID} = ? AND ${Events.DTSTART} = ? AND ${Events.ALL_DAY} = ?",
+            arrayOf(calendarId.toString(), startMs.toString(), if (allDay) "1" else "0"),
+        )
+
+    private fun events(selection: String, args: Array<String>): List<Map<String, Any?>> {
         val out = mutableListOf<Map<String, Any?>>()
         resolver.query(
             Events.CONTENT_URI,
@@ -105,8 +125,8 @@ class PhoneCalendar(private val resolver: ContentResolver) {
                 Events.TITLE,
                 Events.DELETED,
             ),
-            "${Events._ID} IN (${eventIds.joinToString(",") { "?" }})",
-            eventIds.toTypedArray(),
+            selection,
+            args,
             null,
         )?.use { c ->
             while (c.moveToNext()) {

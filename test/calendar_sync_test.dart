@@ -11,6 +11,7 @@ import 'package:field_note_capture/note_book.dart';
 import 'package:field_note_capture/note_models.dart';
 import 'package:field_note_capture/tasks.dart';
 import 'package:field_note_capture/visit_calendar.dart';
+import 'package:field_note_capture/your_day.dart';
 
 import 'support/fake_calendar.dart';
 
@@ -130,6 +131,23 @@ void main() {
       await visit();
       expect((await sync.run()).changed, isFalse);
       expect(phone.events, isEmpty);
+    });
+
+    test('a restored visit whose event is already in the calendar is linked, '
+        'not added twice', () async {
+      final restored = await visit();
+      final later = await visit(at: const ClockTime(16, 0));
+      final there = phone.addForeign(
+        '2',
+        EventTime.ofVisit(thursday, 14 * 60 + 30),
+        TaskText.title(restored),
+      );
+
+      final result = await sync.run();
+
+      expect((await archive.calendar.linkOf(restored.id!))!.eventId, there);
+      expect(result.created, [later.id]);
+      expect(phone.events, hasLength(2));
     });
 
     test('a second run adds nothing twice', () async {
