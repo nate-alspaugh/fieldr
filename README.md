@@ -163,7 +163,7 @@ Every recording is kept as its own note. Nothing is overwritten.
 
 - `<files>` is the app's external files folder on Android (reachable with
   `adb pull`) and Application Support on iOS and macOS.
-- The database (`fieldr.db`, in Application Support, version 5) lists the notes and each file's
+- The database (`fieldr.db`, in Application Support, version 6) lists the notes and each file's
   size and SHA-256. It never holds audio. It also holds tasks, which note each task
   was said in (with the exact words and when), people and businesses. Each task has a day,
   a time or Anytime, a status (open, done, dismissed), how it got done, and notes.

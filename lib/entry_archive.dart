@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'app_paths.dart';
+import 'calendar_store.dart';
 import 'directory_store.dart';
 import 'model_config.dart';
 import 'note_book_schema.dart';
@@ -94,6 +95,7 @@ class EntryArchive {
 
   late final TaskStore tasks = TaskStore(_db);
   late final DirectoryStore directory = DirectoryStore(_db);
+  late final CalendarStore calendar = CalendarStore(_db);
 
   static const String audioFile = 'audio.wav';
   static const String sentencesFile = 'sentences.json';
@@ -125,7 +127,7 @@ class EntryArchive {
     final db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 5,
+        version: 6,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, version) => _converge(db),
         onUpgrade: (db, from, to) => _converge(db),
@@ -149,6 +151,7 @@ class EntryArchive {
     if (!have.contains('tasks')) await TaskStore.createTables(db);
     await TaskStore.addColumns(db);
     await DirectoryStore.addColumns(db);
+    await CalendarStore.createTables(db);
   }
 
   static void _notesAndFiles(Batch batch) {
