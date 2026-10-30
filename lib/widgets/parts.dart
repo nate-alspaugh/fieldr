@@ -1215,7 +1215,7 @@ class ChipPill extends StatelessWidget {
     final t = Tokens.of(context);
     return Tap(
       onTap: onTap,
-      label: label,
+      label: onTap == null ? null : label,
       child: AnimatedContainer(
         duration: motion(context, t.micro),
         height: 38,
