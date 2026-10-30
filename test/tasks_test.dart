@@ -78,6 +78,15 @@ void main() {
     test('a bare weekday answer is the coming one, never today', () {
       expect(calendar.pick('thursday').date, DateTime(2026, 11, 5));
       expect(calendar.pick('friday').date, DateTime(2026, 10, 30));
+      expect(calendar.pick('tues').date, DateTime(2026, 11, 3));
+    });
+
+    test('a word that only starts like a weekday or month is not a day', () {
+      for (final said in ['next month', 'end of the month', 'decide 3']) {
+        final pick = calendar.pick(said);
+        expect(pick.date, isNull, reason: said);
+        expect(pick.mismatch, isTrue, reason: said);
+      }
     });
 
     test('no day said is no date and no flag', () {
@@ -174,17 +183,17 @@ void main() {
       expect(parsed.lines.last.day, isEmpty);
     });
 
-    test('an unlabelled line is read in the asked field order', () {
+    test('an unlabelled line is unreadable, never read by field position', () {
+      const shifted = 'get that order placed | order | order | P2 | '
+          'Tue Nov 3 | - | get that order placed | ships by tuesday';
       final parsed = TaskLines.parse(
           'task: send dane of that retread pricing by friday | message | '
           'dane | friday | - | email | retread pricing | -\n'
+          '$shifted\n'
           'Contact | met with rick');
-      final l = parsed.lines.single;
-      expect(l.quote, 'send dane of that retread pricing by friday');
-      expect(l.kind, 'message');
-      expect(l.day, 'friday');
-      expect(l.channel, 'email');
-      expect(l.what, 'retread pricing');
+      expect(parsed.lines, isEmpty);
+      expect(parsed.bad, hasLength(2));
+      expect(TaskLines.isTaskLine(shifted), isTrue);
       expect(TaskLines.isTaskLine('Contact | met with rick'), isFalse);
     });
 

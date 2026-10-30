@@ -86,7 +86,7 @@ class FakeSpeech implements Transcriber {
   double get audioSeconds => _pcm.length / 32000;
 
   @override
-  int? spokenAtMs(String quote) {
+  int? spokenAtMs(String quote, {bool latest = false}) {
     final first = quote.split(' ').first;
     return spokenAt[first];
   }
@@ -160,6 +160,7 @@ class FakeEngine implements CoverageEngine {
     String transcript,
     List<ChecklistItem> items, {
     TaskAsk? tasks,
+    List<int> sentenceEnds = const [],
   }) async {
     checks++;
     asked.add([for (final i in items) i.label]);

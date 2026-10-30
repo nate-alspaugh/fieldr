@@ -348,9 +348,12 @@ class RecordingSession extends ChangeNotifier {
     _tasks.logFinal();
   }
 
-  Future<List<PulledItem>> _saveTasks(String noteId) async {
+  Future<List<PulledItem>> _saveTasks(
+    String noteId, {
+    bool append = false,
+  }) async {
     try {
-      return await _tasks.save(book.archive.tasks, noteId);
+      return await _tasks.save(book.archive.tasks, noteId, append: append);
     } catch (e) {
       DiagLog.line('FNTASK save failed note=$noteId: $e');
       return [for (final task in _tasks.tasks) LiveTasks.itemOf(task)];
@@ -370,7 +373,7 @@ class RecordingSession extends ChangeNotifier {
       await book.setTopicCovered(target.noteId, position, null);
     }
     await book.appendTranscript(target.noteId, transcript);
-    final tasks = await _saveTasks(target.noteId);
+    final tasks = await _saveTasks(target.noteId, append: true);
     final have = {
       for (final item
           in (await book.detail(target.noteId))?.pulled ?? const <PulledItem>[])
@@ -434,7 +437,10 @@ class RecordingSession extends ChangeNotifier {
 
   void _onSentence(String sentence, double atSec) {
     _sentences.add(Spoken(atSec: atSec, text: sentence));
-    _tasks.sentenceEnded(_elapsed.elapsedMilliseconds);
+    _tasks.sentenceEnded(
+      _elapsed.elapsedMilliseconds,
+      committedChars: speech.committedText.length,
+    );
   }
 
   Future<void> _tick({bool force = false}) async {
@@ -453,7 +459,12 @@ class RecordingSession extends ChangeNotifier {
     _checked = full;
     final sentences = _tasks.sentences;
     try {
-      final result = await engine.check(full, asked, tasks: ask);
+      final result = await engine.check(
+        full,
+        asked,
+        tasks: ask,
+        sentenceEnds: _tasks.sentenceEnds,
+      );
       _checks++;
       final landedAt = _elapsed.elapsedMilliseconds;
       final checklist = CoverageChecklist(

@@ -322,6 +322,50 @@ void main() {
     );
   });
 
+  test('a follow-up adds its tasks and keeps the note\'s earlier ones',
+      () async {
+    h.engine.replyTasks = sendPricing;
+    final first = session(on: list);
+    await first.start();
+    h.speech.say('i need to send them the q4 pricing');
+    h.speech.endSentence();
+    await waitFor(() => first.taskCount == 1);
+    final id = (await first.finish())!;
+    h.engine.replyTasks = (_) => const TaskReply(lines: [
+          TaskLine(
+            checkOnIt: false,
+            kind: 'call',
+            person: '',
+            day: '',
+            time: '',
+            channel: '',
+            what: 'call rick about the order',
+            why: '',
+            quote: 'call rick about the order',
+          ),
+        ]);
+    final follow = RecordingSession(
+      speech: h.speech,
+      engine: h.engine,
+      book: h.book,
+      list: list,
+      followUp: FollowUpTarget(noteId: id, positions: const {}),
+    );
+    await follow.start();
+    h.speech.say('also call rick about the order');
+    h.speech.endSentence();
+    await waitFor(() => follow.taskCount == 1);
+    await follow.finish();
+    final open = await h.archive.tasks
+        .openTasks(today: DateTime.now(), now: DateTime.now());
+    expect([for (final t in open) t.what],
+        unorderedEquals(['send the q4 pricing', 'call rick about the order']));
+    for (final t in open) {
+      expect(await h.archive.tasks.sourceNotes(t.id!), [id]);
+    }
+    expect((await h.book.detail(id))!.taskCount, 2);
+  });
+
   test('the same sentence is asked for tasks only once', () async {
     final s = session(on: list);
     await s.start();

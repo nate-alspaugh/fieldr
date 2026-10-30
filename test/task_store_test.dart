@@ -99,6 +99,39 @@ void main() {
         .sources, hasLength(1));
   });
 
+  test('a replayed note replaces its tasks and keeps merges from other notes',
+      () async {
+    final today = DateTime(2026, 10, 29);
+    final first = await note(1);
+    await archive.tasks
+        .saveNote(first, [pricing('email her the retread pricing by friday')]);
+
+    expect(
+        await archive.tasks
+            .openTasks(today: today, now: thursday, exceptNote: first),
+        isEmpty);
+    await archive.tasks
+        .saveNote(first, [pricing('email her the retread pricing by friday')]);
+    final once = await archive.tasks.openTasks(today: today, now: thursday);
+    expect(once, hasLength(1));
+
+    final second = await note(2);
+    for (var replay = 0; replay < 2; replay++) {
+      final book = await archive.tasks
+          .openTasks(today: today, now: thursday, exceptNote: second);
+      final pulled = PulledSoFar()
+        ..merged(book.single,
+            const TaskSource(quote: 'send dana that retread pricing'));
+      await archive.tasks.saveNote(second, pulled.tasks);
+    }
+
+    final after = await archive.tasks.openTasks(today: today, now: thursday);
+    expect(after, hasLength(1));
+    expect(await archive.tasks.sourceNotes(after.single.id!),
+        unorderedEquals([first, second]));
+    expect(after.single.sources, hasLength(2));
+  });
+
   test('people are seeded once and read back with their flags', () async {
     const steve = Person(name: 'Steve Moran', teammate: true, takesOrders: true);
     expect(await archive.tasks.seedPeople(const [steve]), 1);
