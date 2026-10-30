@@ -233,6 +233,7 @@ class _EntryScreenState extends State<EntryScreen> {
   int get _nowMs => _clock.elapsedMilliseconds + _clockLeadMs;
 
   Future<void> _stop() async {
+    if (_finalising) return;
     setState(() => _finalising = true);
     _judgeTimer?.cancel();
     _judgeTimer = null;
