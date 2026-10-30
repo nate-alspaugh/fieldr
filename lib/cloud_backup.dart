@@ -7,6 +7,27 @@ import 'app_paths.dart';
 import 'diag_log.dart';
 import 'entry_archive.dart';
 
+abstract class CloudSwitch {
+  bool get offered;
+
+  Future<bool> isOn();
+
+  Future<void> turn(bool on);
+}
+
+class PhoneCloudBackup implements CloudSwitch {
+  const PhoneCloudBackup();
+
+  @override
+  bool get offered => Platform.isAndroid || Platform.isIOS;
+
+  @override
+  Future<bool> isOn() => CloudBackup.isAllowed();
+
+  @override
+  Future<void> turn(bool on) => CloudBackup.setAllowed(on);
+}
+
 class CloudBackup {
   CloudBackup._();
 
@@ -49,6 +70,15 @@ class CloudBackup {
           '$db-wal',
           '$db-shm',
         ],
+      });
+      final models = Directory(
+        '${(await getApplicationSupportDirectory()).path}/models',
+      );
+      await models.create(recursive: true);
+      final documents = await getApplicationDocumentsDirectory();
+      await _channel.invokeMethod<void>('setExcluded', {
+        'excluded': true,
+        'paths': [models.path, documents.path],
       });
     }
     DiagLog.line('FNBACKUP cloud backup ${allowed ? 'on' : 'off'}');

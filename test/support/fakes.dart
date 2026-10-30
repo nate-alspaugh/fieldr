@@ -9,6 +9,9 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:field_note_capture/app_services.dart';
 import 'package:field_note_capture/app_theme.dart';
+import 'package:field_note_capture/backup_tar.dart';
+import 'package:field_note_capture/backups.dart';
+import 'package:field_note_capture/cloud_backup.dart';
 import 'package:field_note_capture/coverage_checklist.dart';
 import 'package:field_note_capture/coverage_engine.dart';
 import 'package:field_note_capture/directory.dart';
@@ -245,6 +248,63 @@ class FakeTopicWriter implements TopicWriter {
       );
 }
 
+class FakeBackupFiles implements BackupFiles {
+  FakeBackupFiles(this.root);
+
+  final Directory root;
+  final List<File> saved = [];
+  File? toPick;
+  bool cancel = false;
+  bool damageSavedCopy = false;
+
+  Directory get folder => Directory('${root.path}/Files')..createSync(recursive: true);
+
+  @override
+  Future<Directory> scratch() async =>
+      Directory('${root.path}/cache')..createSync(recursive: true);
+
+  @override
+  Future<SavedCopy?> save(File file, String name) async {
+    if (cancel) return null;
+    final copy = await file.copy('${folder.path}/$name');
+    if (damageSavedCopy) {
+      final bytes = await copy.readAsBytes();
+      bytes[bytes.length ~/ 3] ^= 0xFF;
+      await copy.writeAsBytes(bytes, flush: true);
+    }
+    saved.add(copy);
+    return SavedCopy(
+      name: name,
+      bytes: copy.lengthSync(),
+      sha256: await sha256OfFile(copy),
+    );
+  }
+
+  @override
+  Future<File?> pick(Directory into) async {
+    final source = toPick;
+    if (source == null || cancel) return null;
+    return source.copy('${into.path}/picked-${source.uri.pathSegments.last}');
+  }
+}
+
+class FakeCloud implements CloudSwitch {
+  bool on = false;
+  final List<bool> turns = [];
+
+  @override
+  bool get offered => true;
+
+  @override
+  Future<bool> isOn() async => on;
+
+  @override
+  Future<void> turn(bool value) async {
+    turns.add(value);
+    on = value;
+  }
+}
+
 class Harness {
   Harness._(this.home, this.archive, this.book);
 
@@ -253,6 +313,8 @@ class Harness {
   final NoteBook book;
   final FakeSpeech speech = FakeSpeech();
   final FakeAudioOut audio = FakeAudioOut();
+  late final FakeBackupFiles files = FakeBackupFiles(home);
+  final FakeCloud cloud = FakeCloud();
   late FakeEngine engine = FakeEngine();
   MicAccess mic = MicAccess.granted;
   Readiness startState = Readiness.ready;
@@ -305,6 +367,8 @@ class Harness {
         topicWriter: FakeTopicWriter(),
         readPulled: (r) => readPulled(r),
         directory: directory,
+        files: files,
+        cloud: cloud,
         now: () => now,
       );
 
@@ -322,6 +386,7 @@ class Harness {
     List<PulledItem> pulled = const [],
     List<String> sentences = const ['met with rick over at springsteen trucking'],
     DateTime? at,
+    int seed = 0,
   }) async {
     final words = <SpokenWord>[];
     var ms = 0;
@@ -334,7 +399,9 @@ class Harness {
       spoken.add(Spoken(atSec: ms / 1000, text: s));
     }
     final id = await archive.saveRecording(
-      pcm: Uint8List(32000 * 4),
+      pcm: Uint8List.fromList(
+        List.generate(32000 * 4, (i) => seed == 0 ? 0 : (i * seed + seed) % 251),
+      ),
       sentences: spoken,
       words: words,
       at: at ?? now.subtract(const Duration(minutes: 6)),

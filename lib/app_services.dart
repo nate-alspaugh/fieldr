@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import 'backups.dart';
+import 'cloud_backup.dart';
 import 'coverage_engine.dart';
 import 'directory_book.dart';
 import 'model_readiness.dart';
@@ -20,6 +22,8 @@ class AppServices {
     required this.topicWriter,
     this.readPulled = noPulledItems,
     DirectoryBook? directory,
+    this.files = const PlatformBackupFiles(),
+    this.cloud = const PhoneCloudBackup(),
     DateTime Function()? now,
   })  : now = now ?? DateTime.now,
         directory = directory ?? DirectoryBook(book: book, now: now);
@@ -34,7 +38,11 @@ class AppServices {
   final TopicWriter topicWriter;
   final PulledReader readPulled;
   final DirectoryBook directory;
+  final BackupFiles files;
+  final CloudSwitch cloud;
   final DateTime Function() now;
+
+  late final Backups backups = Backups(book, files);
 }
 
 enum MicAccess { granted, denied, blocked }

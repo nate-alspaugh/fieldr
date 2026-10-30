@@ -6,6 +6,7 @@ import '../design_tokens.dart';
 import '../note_book.dart';
 import '../note_models.dart';
 import '../widgets/parts.dart';
+import 'backup_actions.dart';
 import 'list_editor_screen.dart';
 import 'note_actions.dart';
 import 'summary_screen.dart';
@@ -22,6 +23,8 @@ class _EntriesScreenState extends State<EntriesScreen> {
   List<TalkingPointList>? _lists;
   List<NoteSummary>? _notes;
   int _total = 0;
+  int _bytes = 0;
+  DateTime? _lastBackup;
   String? _error;
   EntryFilter _filter = EntryFilter.all;
   final TextEditingController _search = TextEditingController();
@@ -49,11 +52,15 @@ class _EntriesScreenState extends State<EntriesScreen> {
       final lists = await book.lists();
       final all = await book.summaries();
       final notes = await book.summaries(query: _search.text, filter: _filter);
+      final bytes = await book.storedBytes();
+      final lastBackup = await book.lastBackup();
       if (!mounted) return;
       setState(() {
         _lists = lists;
         _notes = notes;
         _total = all.length;
+        _bytes = bytes;
+        _lastBackup = lastBackup;
         _error = null;
       });
     } catch (e) {
@@ -95,7 +102,27 @@ class _EntriesScreenState extends State<EntriesScreen> {
                       '$_total ${_total == 1 ? 'entry' : 'entries'}',
                       style: t.caption.copyWith(fontWeight: FontWeight.w500),
                     )),
-                    _pad(t, Text('Entries', style: t.display.copyWith(fontSize: 40))),
+                    _pad(
+                      t,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Entries',
+                              style: t.display.copyWith(fontSize: 40),
+                            ),
+                          ),
+                          RoundIconButton(
+                            key: const Key('entries-backup-icon'),
+                            icon: Icons.save_alt,
+                            label: 'Back up',
+                            size: 52,
+                            iconSize: 24,
+                            onTap: () => runBackup(context),
+                          ),
+                        ],
+                      ),
+                    ),
                     SizedBox(height: t.s24),
                     _pad(
                       t,
@@ -185,6 +212,16 @@ class _EntriesScreenState extends State<EntriesScreen> {
                         ),
                       ),
                     ..._grouped(t, notes),
+                    SizedBox(height: t.s32),
+                    _pad(
+                      t,
+                      _BackupCard(
+                        bytes: _bytes,
+                        lastBackup: _lastBackup,
+                        now: _services!.now(),
+                        onBackUp: () => runBackup(context),
+                      ),
+                    ),
                   ],
                 ),
     );
@@ -233,6 +270,62 @@ class _EntriesScreenState extends State<EntriesScreen> {
       ));
     }
     return out;
+  }
+}
+
+class _BackupCard extends StatelessWidget {
+  const _BackupCard({
+    required this.bytes,
+    required this.lastBackup,
+    required this.now,
+    required this.onBackUp,
+  });
+
+  final int bytes;
+  final DateTime? lastBackup;
+  final DateTime now;
+  final VoidCallback onBackUp;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    final size = lastBackup == null
+        ? '${sizeText(bytes)} on this phone'
+        : sizeText(bytes);
+    return Tap(
+      key: const Key('entries-backup-card'),
+      onTap: onBackUp,
+      label: 'Back up your entries',
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: t.s20, vertical: t.s16),
+        decoration: BoxDecoration(
+          color: t.bg,
+          borderRadius: BorderRadius.circular(t.rXl),
+          border: Border.all(color: t.line, width: t.hairline),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.save_alt, color: t.ink, size: 24),
+            SizedBox(width: t.s16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Back up your entries', style: t.rowTitle),
+                  SizedBox(height: t.s2),
+                  Text(
+                    '$size · ${lastBackupText(lastBackup, now)}',
+                    style: t.caption,
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(width: t.s12),
+            Text('Back up', style: t.bodyStrong),
+          ],
+        ),
+      ),
+    );
   }
 }
 

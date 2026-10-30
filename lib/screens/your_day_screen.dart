@@ -12,6 +12,7 @@ import 'add_to_day_sheet.dart';
 import 'day_parts.dart';
 import 'pick_day_sheet.dart';
 import 'recording_screen.dart';
+import 'settings_screen.dart';
 import 'summary_screen.dart';
 import 'task_page.dart';
 
@@ -213,8 +214,9 @@ class _YourDayScreenState extends State<YourDayScreen> {
               ),
               SizedBox(width: t.s12),
               Tap(
-                onTap: () =>
-                    showToast(context, 'Settings come in a later update.'),
+                onTap: () => Navigator.of(context).push(
+                  fieldrRoute<void>((_) => const SettingsScreen()),
+                ),
                 label: 'Settings',
                 child: Container(
                   width: 52,

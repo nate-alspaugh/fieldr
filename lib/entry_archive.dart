@@ -87,10 +87,11 @@ class ImportResult {
 }
 
 class EntryArchive {
-  EntryArchive._(this._db, this.root);
+  EntryArchive._(this._db, this.root, this.factory);
 
   final Database _db;
   final Directory root;
+  final DatabaseFactory factory;
 
   late final TaskStore tasks = TaskStore(_db);
   late final DirectoryStore directory = DirectoryStore(_db);
@@ -131,7 +132,7 @@ class EntryArchive {
         onUpgrade: (db, from, to) => _converge(db),
       ),
     );
-    return EntryArchive._(db, root);
+    return EntryArchive._(db, root, factory);
   }
 
   static Future<void> _converge(Database db) async {

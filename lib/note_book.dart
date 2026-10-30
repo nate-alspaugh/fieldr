@@ -80,6 +80,22 @@ class NoteBook extends ChangeNotifier {
   Future<void> setDownloadChoice(DownloadChoice choice) =>
       _setProfile('download', choice.name);
 
+  Future<DateTime?> lastBackup() async {
+    final v = int.tryParse(await _profile('last_backup_at') ?? '');
+    return v == null ? null : DateTime.fromMillisecondsSinceEpoch(v);
+  }
+
+  Future<void> setLastBackup(DateTime at) =>
+      _setProfile('last_backup_at', '${at.millisecondsSinceEpoch}');
+
+  Future<int> storedBytes() async =>
+      Sqflite.firstIntValue(
+        await _db.rawQuery('SELECT COALESCE(SUM(bytes), 0) FROM note_files'),
+      ) ??
+      0;
+
+  void restored() => notifyListeners();
+
   Future<void> ensureSeeded({CoverageChecklist? legacy}) async {
     final count = Sqflite.firstIntValue(
           await _db.rawQuery('SELECT COUNT(*) FROM lists'),
