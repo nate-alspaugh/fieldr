@@ -426,6 +426,29 @@ void main() {
     expect((await other.book.detail(ids.first))!.title, 'Springsteen visit');
   });
 
+  test('Retry adopts a half-restored folder holding a file with no row',
+      () async {
+    final ids = await fill(phone);
+    final orphan = 'notes/${ids.first}/followup-2.wav';
+    final source = File('${phone.archive.root.path}/$orphan')
+      ..writeAsBytesSync(List.generate(6400, (i) => i % 89));
+    final backup = await backUp(phone);
+    final kept = File('${other.archive.root.path}/$orphan')
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(source.readAsBytesSync())
+      ..setLastModifiedSync(DateTime(2020));
+
+    final report = await restoreInto(other, backup);
+
+    expect(report.added, 2);
+    expect(report.keptBoth, 0);
+    expect(kept.lastModifiedSync(), DateTime(2020));
+    expect(
+      await hashesUnder(other.archive.root),
+      await hashesUnder(phone.archive.root),
+    );
+  });
+
   test('a leftover folder that is not this note is left alone', () async {
     final ids = await fill(phone);
     final stray = File('${other.archive.root.path}/notes/${ids.first}/audio.wav')

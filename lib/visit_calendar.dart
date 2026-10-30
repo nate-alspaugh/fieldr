@@ -80,12 +80,14 @@ class PhoneEvent {
     required this.calendarId,
     required this.time,
     this.title = '',
+    this.notes = '',
   });
 
   final String id;
   final String calendarId;
   final EventTime time;
   final String title;
+  final String notes;
 }
 
 @immutable

@@ -51,6 +51,7 @@ void main() {
     ClockTime? at = const ClockTime(14, 30),
     TaskKind kind = TaskKind.visit,
     int? businessId,
+    NoteBook? on,
   }) async {
     final t = PulledTask(
       ref: 'T0',
@@ -66,7 +67,7 @@ void main() {
       createdAt: now,
       sources: const [],
     );
-    await book.addTask(t);
+    await (on ?? book).addTask(t);
     return t;
   }
 
@@ -133,21 +134,59 @@ void main() {
       expect(phone.events, isEmpty);
     });
 
-    test('a restored visit whose event is already in the calendar is linked, '
+    test('a restored visit whose event the app already made is linked, '
         'not added twice', () async {
+      final oldPhone = await EntryArchive.open(
+        factory: databaseFactoryFfi,
+        path: '${home.path}/old-phone.db',
+        root: Directory('${home.path}/old-phone')..createSync(),
+      );
+      final oldBook = NoteBook(oldPhone);
+      await oldPhone.calendar.choose(const ChosenCalendar(id: '2', name: 'Work'));
+      await visit(on: oldBook);
+      final oldSync = CalendarSync(book: oldBook, phone: phone, now: () => now);
+      await oldSync.run();
+      oldSync.dispose();
+      await oldPhone.close();
+      final made = phone.events.keys.single;
       final restored = await visit();
       final later = await visit(at: const ClockTime(16, 0));
-      final there = phone.addForeign(
-        '2',
-        EventTime.ofVisit(thursday, 14 * 60 + 30),
-        TaskText.title(restored),
-      );
 
       final result = await sync.run();
 
-      expect((await archive.calendar.linkOf(restored.id!))!.eventId, there);
+      expect((await archive.calendar.linkOf(restored.id!))!.eventId, made);
       expect(result.created, [later.id]);
       expect(phone.events, hasLength(2));
+    });
+
+    test('a same-title event the rep made at that time is never linked, '
+        'changed or deleted', () async {
+      final mine = await visit();
+      final theirs = phone.addForeign(
+        '2',
+        EventTime.ofVisit(thursday, 14 * 60 + 30),
+        TaskText.title(mine),
+      );
+      final before = phone.events[theirs]!;
+
+      await sync.run();
+      expect(
+        (await archive.calendar.linkOf(mine.id!))!.eventId,
+        isNot(theirs),
+      );
+      await book.moveTask(
+        mine.id!,
+        thursday,
+        bucket: TimeBucket.saidTime,
+        at: const ClockTime(16, 0),
+      );
+      await sync.run();
+      await book.dismissTask(mine.id!);
+      await sync.run();
+
+      expect(phone.events[theirs], same(before));
+      expect(phone.updates, isNot(contains(theirs)));
+      expect(phone.deletes, isNot(contains(theirs)));
     });
 
     test('a second run adds nothing twice', () async {

@@ -327,6 +327,7 @@ final class PhoneCalendar {
         allDay: event.isAllDay),
       "allDay": event.isAllDay,
       "title": event.title ?? "",
+      "notes": event.notes ?? "",
     ]
   }
 

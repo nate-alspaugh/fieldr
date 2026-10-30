@@ -84,6 +84,7 @@ class ChannelPhoneCalendar implements PhoneCalendar {
         id: r['id']! as String,
         calendarId: r['calendarId']! as String,
         title: r['title'] as String? ?? '',
+        notes: r['notes'] as String? ?? '',
         time: EventTime.fromMs(
           (r['startMs']! as num).toInt(),
           (r['endMs']! as num).toInt(),

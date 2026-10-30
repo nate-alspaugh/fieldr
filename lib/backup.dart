@@ -353,7 +353,7 @@ class Restorer {
               noteIds.containsValue(newId) ||
               !await _freeOrHalfRestored(
                 Directory('${archive.root.path}/notes/$newId'),
-                files,
+                (name) => staged.files['notes/$id/$name'],
               );
           k++) {
         newId = '$id-restored-$k';
@@ -680,16 +680,16 @@ class Restorer {
 
   static Future<bool> _freeOrHalfRestored(
     Directory folder,
-    List<Map<String, Object?>> files,
+    BackedUpFile? Function(String name) backedUp,
   ) async {
     if (!folder.existsSync()) return true;
     for (final entry in folder.listSync(followLinks: false)) {
       final name = entry.path.substring(folder.path.length + 1);
       if (entry is File && name.endsWith('.part')) continue;
-      final want = files.where((f) => f['name'] == name).firstOrNull;
+      final want = backedUp(name);
       if (entry is! File ||
           want == null ||
-          !await _same(entry, want['bytes']! as int, want['sha256']! as String)) {
+          !await _same(entry, want.bytes, want.sha256)) {
         return false;
       }
     }

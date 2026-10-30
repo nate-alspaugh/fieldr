@@ -124,6 +124,7 @@ class PhoneCalendar(private val resolver: ContentResolver) {
                 Events.ALL_DAY,
                 Events.TITLE,
                 Events.DELETED,
+                Events.DESCRIPTION,
             ),
             selection,
             args,
@@ -140,6 +141,7 @@ class PhoneCalendar(private val resolver: ContentResolver) {
                         "endMs" to if (c.isNull(3)) start else c.getLong(3),
                         "allDay" to (c.getInt(4) == 1),
                         "title" to (c.getString(5) ?: ""),
+                        "notes" to (c.getString(7) ?: ""),
                     ),
                 )
             }

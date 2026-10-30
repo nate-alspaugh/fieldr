@@ -229,7 +229,10 @@ class CalendarSync extends ChangeNotifier {
         final time = visitTime(task);
         final draft = await _draft(task, time);
         final already = (await phone.startingAt(calendar.id, time))
-            .where((e) => e.title == draft.title && !taken.contains(e.id))
+            .where((e) =>
+                e.title == draft.title &&
+                e.notes.split('\n').any((l) => l.trim() == madeByApp) &&
+                !taken.contains(e.id))
             .firstOrNull;
         final eventId = already?.id ?? await phone.create(calendar.id, draft);
         taken.add(eventId);
@@ -260,6 +263,8 @@ class CalendarSync extends ChangeNotifier {
         seenAt: now(),
       );
 
+  static const String madeByApp = 'Added by fieldr';
+
   static EventTime visitTime(PulledTask task, {Duration? length}) =>
       EventTime.ofVisit(
         task.day,
@@ -284,7 +289,7 @@ class CalendarSync extends ChangeNotifier {
       notes: [
         if (task.person != null && company != null) 'With ${task.person}',
         if (task.what.trim().isNotEmpty) task.what.trim(),
-        'Added by fieldr',
+        madeByApp,
       ].join('\n'),
       place: business?.address.isNotEmpty == true
           ? business!.address

@@ -39,6 +39,7 @@ class FakePhoneCalendar implements PhoneCalendar {
       calendarId: calendarId,
       time: draft.time,
       title: draft.title,
+      notes: draft.notes,
     );
     drafts[id] = draft;
     return id;
@@ -53,8 +54,13 @@ class FakePhoneCalendar implements PhoneCalendar {
 
   void moveInPhone(String id, EventTime time) {
     final e = events[id]!;
-    events[id] =
-        PhoneEvent(id: id, calendarId: e.calendarId, time: time, title: e.title);
+    events[id] = PhoneEvent(
+      id: id,
+      calendarId: e.calendarId,
+      time: time,
+      title: e.title,
+      notes: e.notes,
+    );
   }
 
   @override
@@ -67,6 +73,7 @@ class FakePhoneCalendar implements PhoneCalendar {
       calendarId: e.calendarId,
       time: draft.time,
       title: draft.title,
+      notes: draft.notes,
     );
     drafts[eventId] = draft;
   }
