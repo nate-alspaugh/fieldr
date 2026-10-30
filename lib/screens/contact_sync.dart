@@ -42,7 +42,11 @@ Future<String?> _pickCsv() async {
 }
 
 class _StepTop extends StatelessWidget {
-  const _StepTop({required this.step, required this.first, required this.onBack});
+  const _StepTop({
+    required this.step,
+    required this.first,
+    required this.onBack,
+  });
 
   final int step;
   final bool first;
@@ -97,13 +101,17 @@ class _Footer extends StatelessWidget {
       padding: EdgeInsets.fromLTRB(t.gutter, t.s16, t.gutter, t.s16),
       decoration: BoxDecoration(
         color: t.bg,
-        border: Border(top: BorderSide(color: t.line, width: t.hairline)),
+        border: Border(
+          top: BorderSide(color: t.line, width: t.hairline),
+        ),
       ),
       child: SafeArea(
         top: false,
         child: Row(
           children: [
-            Expanded(child: Text(left, style: t.bodyStrong.copyWith(fontSize: 17))),
+            Expanded(
+              child: Text(left, style: t.bodyStrong.copyWith(fontSize: 17)),
+            ),
             SizedBox(
               width: 160,
               child: _ArrowButton(label: label, onTap: onTap),
@@ -127,22 +135,22 @@ class _ArrowButton extends StatelessWidget {
     return Tap(
       onTap: onTap,
       label: label,
-      child: Opacity(
-        opacity: onTap == null ? 0.4 : 1,
-        child: Container(
-          height: 56,
-          decoration: BoxDecoration(
-            color: t.ink,
-            borderRadius: BorderRadius.circular(t.rLg),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(label, style: t.bodyStrong.copyWith(color: t.onInk, fontSize: 17)),
-              SizedBox(width: t.s8),
-              Icon(Icons.arrow_forward, color: t.onInk, size: 20),
-            ],
-          ),
+      child: Container(
+        height: 56,
+        decoration: BoxDecoration(
+          color: t.ink,
+          borderRadius: BorderRadius.circular(t.rLg),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              label,
+              style: t.bodyStrong.copyWith(color: t.onInk, fontSize: 17),
+            ),
+            SizedBox(width: t.s8),
+            Icon(Icons.arrow_forward, color: t.onInk, size: 20),
+          ],
         ),
       ),
     );
@@ -194,17 +202,22 @@ class _CsvMatchScreenState extends State<CsvMatchScreen> {
     await directory.rememberCsvMatch(widget.table, _match);
     final known = await directory.store.people();
     String digits(String s) => s.replaceAll(RegExp('[^0-9]'), '');
-    bool already(ContactCard c) => known.any((p) =>
-        (c.email.isNotEmpty && p.email.toLowerCase() == c.email.toLowerCase()) ||
-        (digits(c.phone).length >= 7 && digits(p.phone) == digits(c.phone)) ||
-        (p.name == c.name && p.company == c.company));
+    bool already(ContactCard c) => known.any(
+      (p) =>
+          (c.email.isNotEmpty &&
+              p.email.toLowerCase() == c.email.toLowerCase()) ||
+          (digits(c.phone).length >= 7 && digits(p.phone) == digits(c.phone)) ||
+          (p.name == c.name && p.company == c.company),
+    );
     final cards = widget.table.cards(_match);
     final incoming = [
       for (final c in cards)
         if (!already(c))
           IncomingContact(
             card: c,
-            addressKind: c.address.isEmpty ? AddressKind.other : AddressKind.work,
+            addressKind: c.address.isEmpty
+                ? AddressKind.other
+                : AddressKind.work,
           ),
     ];
     if (!mounted) return;
@@ -212,10 +225,12 @@ class _CsvMatchScreenState extends State<CsvMatchScreen> {
       showToast(context, 'Everyone in that file is already in your Directory');
       return;
     }
-    await Navigator.of(context).pushReplacement(fieldrRoute<void>(
-      (_) => ContactSync(incoming: incoming, origin: PersonOrigin.csv),
-      fullscreen: true,
-    ));
+    await Navigator.of(context).pushReplacement(
+      fieldrRoute<void>(
+        (_) => ContactSync(incoming: incoming, origin: PersonOrigin.csv),
+        fullscreen: true,
+      ),
+    );
   }
 
   Future<void> _choose(int column) async {
@@ -246,7 +261,9 @@ class _CsvMatchScreenState extends State<CsvMatchScreen> {
     setState(() {
       _match = [
         for (final (i, f) in _match.indexed)
-          i == column ? pick : (f == pick && pick != CsvField.skip ? CsvField.skip : f),
+          i == column
+              ? pick
+              : (f == pick && pick != CsvField.skip ? CsvField.skip : f),
       ];
     });
   }
@@ -270,7 +287,10 @@ class _CsvMatchScreenState extends State<CsvMatchScreen> {
                     onBack: () => Navigator.of(context).pop(),
                   ),
                   SizedBox(height: t.s24),
-                  Text('Match your columns', style: t.display.copyWith(fontSize: 34)),
+                  Text(
+                    'Match your columns',
+                    style: t.display.copyWith(fontSize: 34),
+                  ),
                   SizedBox(height: t.s8),
                   Text(
                     '${table.rows.length} rows. Tell us once what each column '
@@ -286,7 +306,10 @@ class _CsvMatchScreenState extends State<CsvMatchScreen> {
                         padding: EdgeInsets.symmetric(vertical: t.s12),
                         decoration: BoxDecoration(
                           border: Border(
-                            bottom: BorderSide(color: t.line, width: t.hairline),
+                            bottom: BorderSide(
+                              color: t.line,
+                              width: t.hairline,
+                            ),
                           ),
                         ),
                         child: Row(
@@ -295,10 +318,14 @@ class _CsvMatchScreenState extends State<CsvMatchScreen> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(header.isEmpty ? 'Column ${i + 1}' : header,
-                                      style: t.bodyStrong),
                                   Text(
-                                    sample[i].isEmpty ? 'empty in row 1' : sample[i],
+                                    header.isEmpty ? 'Column ${i + 1}' : header,
+                                    style: t.bodyStrong,
+                                  ),
+                                  Text(
+                                    sample[i].isEmpty
+                                        ? 'empty in row 1'
+                                        : sample[i],
                                     style: t.caption,
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -316,8 +343,10 @@ class _CsvMatchScreenState extends State<CsvMatchScreen> {
                     ),
                   if (!_hasName) ...[
                     SizedBox(height: t.s12),
-                    Text('Pick the column with each person’s name.',
-                        style: t.small.copyWith(color: t.live)),
+                    Text(
+                      'Pick the column with each person’s name.',
+                      style: t.small.copyWith(color: t.live),
+                    ),
                   ],
                   SizedBox(height: t.s24),
                 ],
@@ -336,7 +365,11 @@ class _CsvMatchScreenState extends State<CsvMatchScreen> {
 }
 
 class ContactSync extends StatefulWidget {
-  const ContactSync({super.key, this.incoming, this.origin = PersonOrigin.phone});
+  const ContactSync({
+    super.key,
+    this.incoming,
+    this.origin = PersonOrigin.phone,
+  });
 
   final List<IncomingContact>? incoming;
   final PersonOrigin origin;
@@ -427,33 +460,35 @@ class _ContactSyncState extends State<ContactSync> {
   }
 
   List<Object> get _keys => [
-        if (_spotted!.team.isNotEmpty) _teamKey,
-        ..._spotted!.businesses,
-        ..._spotted!.homes,
-      ];
+    if (_spotted!.team.isNotEmpty) _teamKey,
+    ..._spotted!.businesses,
+    ..._spotted!.homes,
+  ];
 
   void _yesToAll() => setState(() {
-        for (final k in _keys) {
-          _verdicts.putIfAbsent(k, () => _Verdict.yes);
-        }
-      });
+    for (final k in _keys) {
+      _verdicts.putIfAbsent(k, () => _Verdict.yes);
+    }
+  });
 
   Future<void> _finish() async {
     if (_saving) return;
     setState(() => _saving = true);
     final spotted = _spotted!;
-    final done = await _directory.bringIn(SyncChoices(
-      picked: [
-        for (final c in _all)
-          if (_picked.contains(c)) c,
-      ],
-      team: _verdicts[_teamKey] == _Verdict.no ? const [] : spotted.team,
-      businesses: [
-        for (final b in spotted.businesses)
-          if (_verdicts[b] != _Verdict.no) b,
-      ],
-      origin: widget.origin,
-    ));
+    final done = await _directory.bringIn(
+      SyncChoices(
+        picked: [
+          for (final c in _all)
+            if (_picked.contains(c)) c,
+        ],
+        team: _verdicts[_teamKey] == _Verdict.no ? const [] : spotted.team,
+        businesses: [
+          for (final b in spotted.businesses)
+            if (_verdicts[b] != _Verdict.no) b,
+        ],
+        origin: widget.origin,
+      ),
+    );
     if (!mounted) return;
     setState(() {
       _done = done;
@@ -494,7 +529,9 @@ class _ContactSyncState extends State<ContactSync> {
   bool _searchHit(IncomingContact c) {
     final q = _search.text.trim().toLowerCase();
     return q.isEmpty ||
-        '${c.card.name} ${c.card.company} ${c.card.address}'.toLowerCase().contains(q);
+        '${c.card.name} ${c.card.company} ${c.card.address}'
+            .toLowerCase()
+            .contains(q);
   }
 
   Widget _pick(Tokens t) {
@@ -512,7 +549,10 @@ class _ContactSyncState extends State<ContactSync> {
             children: [
               _StepTop(step: 1, first: true, onBack: _back),
               SizedBox(height: t.s24),
-              Text('Who do you work with?', style: t.display.copyWith(fontSize: 34)),
+              Text(
+                'Who do you work with?',
+                style: t.display.copyWith(fontSize: 34),
+              ),
               SizedBox(height: t.s8),
               Text(
                 'We picked contacts with a work address or company. '
@@ -555,9 +595,13 @@ class _ContactSyncState extends State<ContactSync> {
                 ),
               for (final c in shown)
                 Tap(
-                  onTap: () => setState(() =>
-                      _picked.contains(c) ? _picked.remove(c) : _picked.add(c)),
-                  label: '${c.card.name}, ${_picked.contains(c) ? 'selected' : 'not selected'}',
+                  onTap: () => setState(
+                    () => _picked.contains(c)
+                        ? _picked.remove(c)
+                        : _picked.add(c),
+                  ),
+                  label:
+                      '${c.card.name}, ${_picked.contains(c) ? 'selected' : 'not selected'}',
                   child: Container(
                     padding: EdgeInsets.symmetric(vertical: t.s12),
                     decoration: BoxDecoration(
@@ -573,7 +617,10 @@ class _ContactSyncState extends State<ContactSync> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(c.card.name, style: t.bodyStrong.copyWith(fontSize: 17)),
+                              Text(
+                                c.card.name,
+                                style: t.bodyStrong.copyWith(fontSize: 17),
+                              ),
                               Text(
                                 [
                                   if (c.card.company.isNotEmpty) c.card.company,
@@ -593,7 +640,9 @@ class _ContactSyncState extends State<ContactSync> {
                         Checkbox(
                           value: _picked.contains(c),
                           onChanged: (v) => setState(
-                              () => v == true ? _picked.add(c) : _picked.remove(c)),
+                            () =>
+                                v == true ? _picked.add(c) : _picked.remove(c),
+                          ),
                         ),
                       ],
                     ),
@@ -625,8 +674,10 @@ class _ContactSyncState extends State<ContactSync> {
             children: [
               _StepTop(step: 2, first: widget.incoming != null, onBack: _back),
               SizedBox(height: t.s24),
-              Text('Who’s a business, who’s your team?',
-                  style: t.display.copyWith(fontSize: 34)),
+              Text(
+                'Who’s a business, who’s your team?',
+                style: t.display.copyWith(fontSize: 34),
+              ),
               SizedBox(height: t.s8),
               Text(
                 'We grouped people by the company, work address and email in '
@@ -637,8 +688,10 @@ class _ContactSyncState extends State<ContactSync> {
               Row(
                 children: [
                   Expanded(
-                    child: Text('$confirmed of ${keys.length} confirmed',
-                        style: t.bodyStrong),
+                    child: Text(
+                      '$confirmed of ${keys.length} confirmed',
+                      style: t.bodyStrong,
+                    ),
                   ),
                   if (left > 0) TextLink(label: 'Yes to all', onTap: _yesToAll),
                 ],
@@ -662,15 +715,18 @@ class _ContactSyncState extends State<ContactSync> {
                   title: b.name,
                   detail: [
                     if (b.address.isNotEmpty) b.address.split(',').first,
-                    if (b.address.isEmpty && b.emailDomain.isNotEmpty) '@${b.emailDomain}',
+                    if (b.address.isEmpty && b.emailDomain.isNotEmpty)
+                      '@${b.emailDomain}',
                   ].join(' · '),
                   members: [for (final c in b.members) c.card.name],
                   yes: 'Yes, it’s a business',
                 ),
               for (final h in spotted.homes) _homeCard(t, h),
               if (keys.isEmpty)
-                Text('Nobody here looks like a business, so they’ll be kept as people.',
-                    style: t.body.copyWith(color: t.muted)),
+                Text(
+                  'Nobody here looks like a business, so they’ll be kept as people.',
+                  style: t.body.copyWith(color: t.muted),
+                ),
               SizedBox(height: t.s24),
             ],
           ),
@@ -717,7 +773,11 @@ class _ContactSyncState extends State<ContactSync> {
                     children: [
                       Text(title, style: t.bodyStrong.copyWith(fontSize: 17)),
                       if (detail.isNotEmpty)
-                        Text(detail, style: t.secondary, overflow: TextOverflow.ellipsis),
+                        Text(
+                          detail,
+                          style: t.secondary,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                     ],
                   ),
                 ),
@@ -725,7 +785,10 @@ class _ContactSyncState extends State<ContactSync> {
                   Container(
                     width: 34,
                     height: 34,
-                    decoration: BoxDecoration(color: t.accent, shape: BoxShape.circle),
+                    decoration: BoxDecoration(
+                      color: t.accent,
+                      shape: BoxShape.circle,
+                    ),
                     child: Icon(Icons.check, color: t.accentInk, size: 20),
                   ),
               ],
@@ -756,16 +819,16 @@ class _ContactSyncState extends State<ContactSync> {
               Row(
                 children: [
                   Expanded(
-                    flex: 3,
                     child: BlackButton(
                       label: yes,
                       icon: Icons.check,
-                      onTap: () => setState(() => _verdicts[key] = _Verdict.yes),
+                      onTap: () =>
+                          setState(() => _verdicts[key] = _Verdict.yes),
                     ),
                   ),
                   SizedBox(width: t.s12),
-                  Expanded(
-                    flex: 2,
+                  SizedBox(
+                    width: 112,
                     child: _WhiteButton(
                       label: 'Not really',
                       onTap: () => setState(() => _verdicts[key] = _Verdict.no),
@@ -782,9 +845,10 @@ class _ContactSyncState extends State<ContactSync> {
 
   Widget _homeCard(Tokens t, HomeGuess h) {
     final kept = _verdicts[h] == _Verdict.yes;
-    final unit = RegExp(r'\b(apt|unit|suite|#)\s*\S+', caseSensitive: false)
-        .firstMatch(h.address)
-        ?.group(0);
+    final unit = RegExp(
+      r'\b(apt|unit|suite|#)\s*\S+',
+      caseSensitive: false,
+    ).firstMatch(h.address)?.group(0);
     return Padding(
       padding: EdgeInsets.only(bottom: t.s16),
       child: Card2(
@@ -802,8 +866,10 @@ class _ContactSyncState extends State<ContactSync> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(h.address.split(',').first,
-                          style: t.bodyStrong.copyWith(fontSize: 17)),
+                      Text(
+                        h.address.split(',').first,
+                        style: t.bodyStrong.copyWith(fontSize: 17),
+                      ),
                       Text(
                         ['Looks like a home', ?unit].join(' · '),
                         style: t.secondary,
@@ -837,53 +903,65 @@ class _ContactSyncState extends State<ContactSync> {
   Widget _ready(Tokens t) {
     final done = _done!;
     Widget tile(int n, String label) => Expanded(
-          child: Padding(
-            padding: EdgeInsets.all(t.s16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('$n', style: t.display.copyWith(fontSize: 34)),
-                Text(label, style: t.secondary),
-              ],
-            ),
-          ),
-        );
-    Widget row(IconData icon, String title, String body, VoidCallback onTap,
-            {bool last = false}) =>
-        Tap(
-          onTap: onTap,
-          label: title,
-          child: Container(
-            padding: EdgeInsets.all(t.s16),
-            decoration: BoxDecoration(
-              border: last
-                  ? null
-                  : Border(bottom: BorderSide(color: t.line, width: t.hairline)),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(title, style: t.bodyStrong.copyWith(fontSize: 17)),
-                      Text(body, style: t.secondary),
-                    ],
-                  ),
+      child: Padding(
+        padding: EdgeInsets.all(t.s16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('$n', style: t.display.copyWith(fontSize: 34)),
+            Text(label, style: t.secondary),
+          ],
+        ),
+      ),
+    );
+    Widget row(
+      IconData icon,
+      String title,
+      String body,
+      VoidCallback onTap, {
+      bool last = false,
+    }) => Tap(
+      onTap: onTap,
+      label: title,
+      child: Container(
+        padding: EdgeInsets.all(t.s16),
+        decoration: BoxDecoration(
+          border: last
+              ? null
+              : Border(
+                  bottom: BorderSide(color: t.line, width: t.hairline),
                 ),
-                Icon(icon, color: t.ink),
-              ],
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: t.bodyStrong.copyWith(fontSize: 17)),
+                  Text(body, style: t.secondary),
+                ],
+              ),
             ),
-          ),
-        );
+            Icon(icon, color: t.ink),
+          ],
+        ),
+      ),
+    );
     return ListView(
       padding: EdgeInsets.symmetric(horizontal: t.gutter),
       children: [
         _StepTop(step: 3, first: false, onBack: _back),
         SizedBox(height: t.s24),
-        Text('Your directory is ready', style: t.display.copyWith(fontSize: 34)),
+        Text(
+          'Your directory is ready',
+          style: t.display.copyWith(fontSize: 34),
+        ),
         SizedBox(height: t.s8),
-        Text('You can change any of it later.', style: t.body.copyWith(color: t.muted)),
+        Text(
+          'You can change any of it later.',
+          style: t.body.copyWith(color: t.muted),
+        ),
         SizedBox(height: t.s20),
         Card2(
           padding: EdgeInsets.zero,
@@ -907,7 +985,9 @@ class _ContactSyncState extends State<ContactSync> {
             Container(
               padding: EdgeInsets.symmetric(vertical: t.s12),
               decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: t.line, width: t.hairline)),
+                border: Border(
+                  bottom: BorderSide(color: t.line, width: t.hairline),
+                ),
               ),
               child: Row(
                 children: [
@@ -919,8 +999,16 @@ class _ContactSyncState extends State<ContactSync> {
                     size: 52,
                   ),
                   SizedBox(width: t.s16),
-                  Expanded(child: Text(name, style: t.bodyStrong.copyWith(fontSize: 17))),
-                  Text('$n ${n == 1 ? 'person' : 'people'}', style: t.secondary),
+                  Expanded(
+                    child: Text(
+                      name,
+                      style: t.bodyStrong.copyWith(fontSize: 17),
+                    ),
+                  ),
+                  Text(
+                    '$n ${n == 1 ? 'person' : 'people'}',
+                    style: t.secondary,
+                  ),
                 ],
               ),
             ),
@@ -938,7 +1026,10 @@ class _ContactSyncState extends State<ContactSync> {
                 'Add from phone contacts',
                 'Bring in new people any time from + on Directory.',
                 () => Navigator.of(context).pushReplacement(
-                  fieldrRoute<void>((_) => const ContactSync(), fullscreen: true),
+                  fieldrRoute<void>(
+                    (_) => const ContactSync(),
+                    fullscreen: true,
+                  ),
                 ),
               ),
               row(
@@ -955,8 +1046,10 @@ class _ContactSyncState extends State<ContactSync> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Ask about new businesses',
-                              style: t.bodyStrong.copyWith(fontSize: 17)),
+                          Text(
+                            'Ask about new businesses',
+                            style: t.bodyStrong.copyWith(fontSize: 17),
+                          ),
                           Text(
                             'When a new contact has a work address, we’ll check '
                             'with you first.',
@@ -979,7 +1072,10 @@ class _ContactSyncState extends State<ContactSync> {
           ),
         ),
         SizedBox(height: t.s24),
-        _ArrowButton(label: 'Open Directory', onTap: () => Navigator.of(context).pop()),
+        _ArrowButton(
+          label: 'Open Directory',
+          onTap: () => Navigator.of(context).pop(),
+        ),
         SizedBox(height: t.s24),
       ],
     );

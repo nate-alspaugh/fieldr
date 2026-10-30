@@ -53,6 +53,7 @@ class _ClientScreenState extends State<ClientScreen> {
     _services = services;
     services.book.addListener(_load);
     _load();
+    services.directory.locateRep();
   }
 
   @override
@@ -83,7 +84,9 @@ class _ClientScreenState extends State<ClientScreen> {
       for (final t in await _upcoming(business.id!, people))
         if (!open.any((o) => o.id == t.id)) t,
     ];
-    final noteIds = (await directory.store.notesOf(businessId: business.id)).toSet();
+    final noteIds = (await directory.store.notesOf(
+      businessId: business.id,
+    )).toSet();
     final notes = [
       for (final n in await services.book.summaries())
         if (noteIds.contains(n.id)) n,
@@ -106,8 +109,7 @@ class _ClientScreenState extends State<ClientScreen> {
       [TaskCalendar.iso(_services!.now()), businessId, businessId],
     );
     return [
-      for (final r in rows)
-        ?await _services!.book.tasks.task(r['id']! as int),
+      for (final r in rows) ?await _services!.book.tasks.task(r['id']! as int),
     ];
   }
 
@@ -115,13 +117,15 @@ class _ClientScreenState extends State<ClientScreen> {
     final business = _business!;
     final list = await _services!.book.defaultList();
     if (!mounted) return;
-    await Navigator.of(context).push(fieldrRoute<void>(
-      (_) => RecordingScreen(
-        list: list,
-        lock: NoteLock(name: business.name, businessId: business.id),
+    await Navigator.of(context).push(
+      fieldrRoute<void>(
+        (_) => RecordingScreen(
+          list: list,
+          lock: NoteLock(name: business.name, businessId: business.id),
+        ),
+        fullscreen: true,
       ),
-      fullscreen: true,
-    ));
+    );
   }
 
   Future<void> _directions() async {
@@ -183,7 +187,11 @@ class _ClientScreenState extends State<ClientScreen> {
 
   Future<void> _edit() async {
     final b = _business!;
-    final name = await askText(context, title: 'Business name', initial: b.name);
+    final name = await askText(
+      context,
+      title: 'Business name',
+      initial: b.name,
+    );
     if (name == null || !mounted) return;
     final kind = await askText(
       context,
@@ -191,7 +199,11 @@ class _ClientScreenState extends State<ClientScreen> {
       initial: b.kind,
     );
     if (kind == null || !mounted) return;
-    final address = await askText(context, title: 'Address', initial: b.address);
+    final address = await askText(
+      context,
+      title: 'Address',
+      initial: b.address,
+    );
     if (address == null) return;
     final directory = _services!.directory;
     final moved = address.trim() != b.address;
@@ -246,13 +258,21 @@ class _ClientScreenState extends State<ClientScreen> {
                   onTap: () => Navigator.of(context).pop(),
                 ),
                 const Spacer(),
-                RoundIconButton(icon: Icons.more_horiz, label: 'More', onTap: _menu),
+                RoundIconButton(
+                  icon: Icons.more_horiz,
+                  label: 'More',
+                  onTap: _menu,
+                ),
               ],
             ),
             SizedBox(height: t.s24),
             const Align(
               alignment: Alignment.centerLeft,
-              child: IconTile(icon: Icons.apartment_outlined, dark: true, size: 72),
+              child: IconTile(
+                icon: Icons.apartment_outlined,
+                dark: true,
+                size: 72,
+              ),
             ),
             SizedBox(height: t.s16),
             Text(b.name, style: t.display.copyWith(fontSize: 34)),
@@ -289,7 +309,9 @@ class _ClientScreenState extends State<ClientScreen> {
                   child: ActionTile(
                     icon: Icons.call_outlined,
                     label: 'Call',
-                    onTap: callable == null ? null : () => Reach.call(callable.phone),
+                    onTap: callable == null
+                        ? null
+                        : () => Reach.call(callable.phone),
                   ),
                 ),
               ],
@@ -310,19 +332,22 @@ class _ClientScreenState extends State<ClientScreen> {
             SizedBox(height: t.s24),
             SectionHeader(
               title: 'Visit notes',
-              trailing: '${_notes.length} ${_notes.length == 1 ? 'note' : 'notes'}',
+              trailing:
+                  '${_notes.length} ${_notes.length == 1 ? 'note' : 'notes'}',
             ),
             if (_notes.isEmpty)
               Padding(
                 padding: EdgeInsets.symmetric(vertical: t.s12),
-                child: Text('Notes you record here show up here', style: t.secondary),
+                child: Text(
+                  'Notes you record here show up here',
+                  style: t.secondary,
+                ),
               ),
             for (final (i, note) in _notes.indexed)
               _noteRow(t, note, last: i == _notes.length - 1),
             SizedBox(height: t.s24),
             SectionHeader(title: 'People', trailing: '${people.length}'),
-            for (final p in people)
-              _personRow(t, p),
+            for (final p in people) _personRow(t, p),
             Tap(
               onTap: () => showPersonForm(context, company: b.name),
               label: 'Add someone at ${b.name}',
@@ -345,13 +370,25 @@ class _ClientScreenState extends State<ClientScreen> {
 
   Widget _nextVisit(Tokens t, PulledTask visit) {
     final day = visit.day;
-    const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG',
-      'SEP', 'OCT', 'NOV', 'DEC'];
+    const months = [
+      'JAN',
+      'FEB',
+      'MAR',
+      'APR',
+      'MAY',
+      'JUN',
+      'JUL',
+      'AUG',
+      'SEP',
+      'OCT',
+      'NOV',
+      'DEC',
+    ];
     final made = sameDay(visit.createdAt, _services!.now())
         ? 'Added from today’s note'
         : visit.yours
-            ? 'Added by you'
-            : 'Added from your ${monthDay(visit.createdAt)} note';
+        ? 'Added by you'
+        : 'Added from your ${monthDay(visit.createdAt)} note';
     return Tap(
       onTap: () => _openTask(visit),
       label: 'Next visit',
@@ -372,7 +409,10 @@ class _ClientScreenState extends State<ClientScreen> {
               ),
               child: Column(
                 children: [
-                  Text(months[day.month - 1], style: t.microLabel.copyWith(color: t.muted)),
+                  Text(
+                    months[day.month - 1],
+                    style: t.microLabel.copyWith(color: t.muted),
+                  ),
                   Text('${day.day}', style: t.display.copyWith(fontSize: 28)),
                 ],
               ),
@@ -396,32 +436,38 @@ class _ClientScreenState extends State<ClientScreen> {
     );
   }
 
-  void _openTask(PulledTask task) => Navigator.of(context)
-      .push(fieldrRoute<void>((_) => TaskPage(taskId: task.id!)));
+  void _openTask(PulledTask task) => Navigator.of(
+    context,
+  ).push(fieldrRoute<void>((_) => TaskPage(taskId: task.id!)));
 
   Widget _taskRow(Tokens t, PulledTask task, {required bool last}) {
     final overdue = task.day.isBefore(dayOf(_services!.now()));
     final due = TaskCalendar.label(task.day);
     return Tap(
       onTap: () => _openTask(task),
-      label: TaskText.title(task),
+      label: TaskText.title(task, company: _business?.name),
       child: Container(
         padding: EdgeInsets.symmetric(vertical: t.s12),
         decoration: BoxDecoration(
           border: last
               ? null
-              : Border(bottom: BorderSide(color: t.line, width: t.hairline)),
+              : Border(
+                  bottom: BorderSide(color: t.line, width: t.hairline),
+                ),
         ),
         child: Row(
           children: [
-            IconTile(icon: taskIcon(task.kind, channel: task.channel), size: 52),
+            IconTile(
+              icon: taskIcon(task.kind, channel: task.channel),
+              size: 52,
+            ),
             SizedBox(width: t.s16),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    TaskText.title(task),
+                    TaskText.title(task, company: _business?.name),
                     style: t.bodyStrong.copyWith(fontSize: 17),
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -444,84 +490,89 @@ class _ClientScreenState extends State<ClientScreen> {
   }
 
   Widget _noteRow(Tokens t, NoteSummary note, {required bool last}) => Tap(
-        onTap: () => Navigator.of(context).push(
-          fieldrRoute<void>((_) => SummaryScreen(noteId: note.id)),
-        ),
-        label: note.title,
-        child: Container(
-          padding: EdgeInsets.symmetric(vertical: t.s12),
-          decoration: BoxDecoration(
-            border: last
-                ? null
-                : Border(bottom: BorderSide(color: t.line, width: t.hairline)),
-          ),
-          child: Row(
-            children: [
-              const IconTile(icon: Icons.graphic_eq, size: 52),
-              SizedBox(width: t.s16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      dayText(note.createdAt, _services!.now()),
-                      style: t.bodyStrong.copyWith(fontSize: 17),
-                    ),
-                    Text(
-                      [
-                        note.hasList
-                            ? '${note.covered} of ${note.total} covered'
-                            : note.title,
-                        lengthText(note.durationMs),
-                      ].join(' · '),
-                      style: t.secondary,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
+    onTap: () => Navigator.of(
+      context,
+    ).push(fieldrRoute<void>((_) => SummaryScreen(noteId: note.id))),
+    label: note.title,
+    child: Container(
+      padding: EdgeInsets.symmetric(vertical: t.s12),
+      decoration: BoxDecoration(
+        border: last
+            ? null
+            : Border(
+                bottom: BorderSide(color: t.line, width: t.hairline),
               ),
-              if (note.hasList)
-                Text('${note.covered}/${note.total}', style: t.bodyStrong),
-            ],
+      ),
+      child: Row(
+        children: [
+          const IconTile(icon: Icons.graphic_eq, size: 52),
+          SizedBox(width: t.s16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  dayText(note.createdAt, _services!.now()),
+                  style: t.bodyStrong.copyWith(fontSize: 17),
+                ),
+                Text(
+                  [
+                    note.hasList
+                        ? '${note.covered} of ${note.total} covered'
+                        : note.title,
+                    lengthText(note.durationMs),
+                  ].join(' · '),
+                  style: t.secondary,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
           ),
-        ),
-      );
+          if (note.hasList)
+            Text('${note.covered}/${note.total}', style: t.bodyStrong),
+        ],
+      ),
+    ),
+  );
 
   Widget _personRow(Tokens t, Person p) => Tap(
-        onTap: () => Navigator.of(context)
-            .push(fieldrRoute<void>((_) => ContactScreen(personId: p.id!))),
-        label: p.name,
-        child: Container(
-          padding: EdgeInsets.symmetric(vertical: t.s12),
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: t.line, width: t.hairline)),
-          ),
-          child: Row(
-            children: [
-              Initials(name: p.name, size: 52),
-              SizedBox(width: t.s16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(p.name, style: t.bodyStrong.copyWith(fontSize: 17)),
-                    Text(
-                      [
-                        if (p.role.isNotEmpty) p.role,
-                        if (p.heard != null &&
-                            sameDay(_heardDay(p) ?? DateTime(0), _services!.now()))
-                          'added today',
-                      ].join(' · '),
-                      style: t.secondary,
-                    ),
-                  ],
-                ),
-              ),
-              Icon(Icons.chevron_right, color: t.faint),
-            ],
-          ),
+    onTap: () => Navigator.of(
+      context,
+    ).push(fieldrRoute<void>((_) => ContactScreen(personId: p.id!))),
+    label: p.name,
+    child: Container(
+      padding: EdgeInsets.symmetric(vertical: t.s12),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: t.line, width: t.hairline),
         ),
-      );
+      ),
+      child: Row(
+        children: [
+          Initials(name: p.name, size: 52),
+          SizedBox(width: t.s16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(p.name, style: t.bodyStrong.copyWith(fontSize: 17)),
+                Text(
+                  [
+                    if (p.role.isNotEmpty) p.role,
+                    if (p.heard != null &&
+                        sameDay(_heardDay(p) ?? DateTime(0), _services!.now()))
+                      'added today',
+                  ].join(' · '),
+                  style: t.secondary,
+                ),
+              ],
+            ),
+          ),
+          Icon(Icons.chevron_right, color: t.faint),
+        ],
+      ),
+    ),
+  );
 
   DateTime? _heardDay(Person p) =>
       _notes.where((n) => n.id == p.heard?.noteId).firstOrNull?.createdAt;
@@ -548,25 +599,21 @@ class ActionTile extends StatelessWidget {
     return Tap(
       onTap: onTap,
       label: label,
-      child: Opacity(
-        opacity: onTap == null ? 0.4 : 1,
-        child: Container(
-          height: 88,
-          decoration: BoxDecoration(
-            color: dark ? t.ink : t.surface,
-            borderRadius: BorderRadius.circular(t.rLg),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, color: ink, size: 26),
-              SizedBox(height: t.s8),
-              Text(label, style: t.bodyStrong.copyWith(color: ink)),
-            ],
-          ),
+      child: Container(
+        height: 88,
+        decoration: BoxDecoration(
+          color: dark ? t.ink : t.surface,
+          borderRadius: BorderRadius.circular(t.rLg),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: ink, size: 26),
+            SizedBox(height: t.s8),
+            Text(label, style: t.bodyStrong.copyWith(color: ink)),
+          ],
         ),
       ),
     );
   }
 }
-

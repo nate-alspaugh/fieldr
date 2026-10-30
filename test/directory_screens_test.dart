@@ -85,7 +85,7 @@ void main() {
       expect(find.text('Directory'), findsOneWidget);
       expect(find.text('1 business · 1 contact · 0 team'), findsOneWidget);
       expect(find.text('Oakwood Aggregates'), findsOneWidget);
-      expect(find.text('Equipment manager · Oakwood Aggregates'), findsOneWidget);
+      expect(find.text('Equipment manager · Oakwood'), findsOneWidget);
       expect(find.textContaining('is new in your Directory'), findsOneWidget);
       await tester.tap(find.text('Undo'));
       await settle(tester);
@@ -292,7 +292,7 @@ void main() {
       expect(find.text('Order desk · takes your orders'), findsOneWidget);
       expect(find.text('TODAY'), findsOneWidget);
       expect(find.text('Trucking fleet · 1 contact · 0.8 mi'), findsOneWidget);
-      expect(find.text('Fleet manager · Riverside Freight Lines'), findsOneWidget);
+      expect(find.text('Fleet manager · Riverside'), findsOneWidget);
       expect(find.text('N'), findsOneWidget);
       expect(find.text('R'), findsOneWidget);
 

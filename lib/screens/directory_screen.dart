@@ -400,7 +400,7 @@ class _DirectoryScreenState extends State<DirectoryScreen> {
   }
 
   Widget _personRow(Tokens t, DirectoryView view, Person p, {bool last = false}) {
-    final company = view.businessOf(p)?.name ?? p.company;
+    final company = view.businessOf(p)?.name.split(' ').first ?? p.company;
     return DirectoryRow(
       key: ValueKey('person-${p.id}'),
       leading: Initials(name: p.name, size: 52, dark: p.teammate),
