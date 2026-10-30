@@ -93,6 +93,4 @@ note. Follow-up extraction and search are not built yet.
 ## Licence
 
 Not yet chosen — the repo has no LICENSE file, which means all rights reserved until
-one is added. The on-device models are Apache 2.0, and EmbeddingGemma 2 deployments
-must also follow Google's
-[Gemma Prohibited Use Policy](https://ai.google.dev/gemma/prohibited_use_policy).
+one is added. The on-device models are Apache 2.0.
