@@ -1,5 +1,6 @@
 import 'package:sqflite/sqflite.dart';
 
+import 'directory_store.dart';
 import 'people.dart';
 import 'task_calendar.dart';
 import 'tasks.dart';
@@ -21,14 +22,6 @@ class TaskStore {
       'EXCEPT SELECT task_id FROM task_sources WHERE note_id != ?';
 
   static Future<void> createTables(DatabaseExecutor db) async {
-    await db.execute('CREATE TABLE people ('
-        'id INTEGER PRIMARY KEY AUTOINCREMENT, '
-        'name TEXT NOT NULL, '
-        "company TEXT NOT NULL DEFAULT '', "
-        'teammate INTEGER NOT NULL DEFAULT 0, '
-        'takes_orders INTEGER NOT NULL DEFAULT 0, '
-        "phone TEXT NOT NULL DEFAULT '', "
-        "email TEXT NOT NULL DEFAULT '')");
     await db.execute('CREATE TABLE tasks ('
         'id INTEGER PRIMARY KEY AUTOINCREMENT, '
         'kind TEXT NOT NULL, '
@@ -74,38 +67,7 @@ class TaskStore {
     }
   }
 
-  Future<List<Person>> people() async => [
-        for (final row in await _db.query('people', orderBy: 'id'))
-          Person(
-            id: row['id']! as int,
-            name: row['name']! as String,
-            company: row['company']! as String,
-            teammate: row['teammate'] == 1,
-            takesOrders: row['takes_orders'] == 1,
-            phone: row['phone']! as String,
-            email: row['email']! as String,
-          ),
-      ];
-
-  Future<int> seedPeople(List<Person> people) async {
-    final have = Sqflite.firstIntValue(
-            await _db.rawQuery('SELECT COUNT(*) FROM people')) ??
-        0;
-    if (have > 0) return 0;
-    await _db.transaction((txn) async {
-      for (final p in people) {
-        await txn.insert('people', {
-          'name': p.name,
-          'company': p.company,
-          'teammate': p.teammate ? 1 : 0,
-          'takes_orders': p.takesOrders ? 1 : 0,
-          'phone': p.phone,
-          'email': p.email,
-        });
-      }
-    });
-    return people.length;
-  }
+  Future<List<Person>> people() => DirectoryStore(_db).people();
 
   Future<List<PulledTask>> openTasks({
     required DateTime today,
@@ -144,6 +106,7 @@ class TaskStore {
       checkOnIt: row['check_on_it'] == 1,
       person: row['person'] as String?,
       personId: row['person_id'] as int?,
+      businessId: row['business_id'] as int?,
       day: TaskCalendar.parseIso(row['day']! as String),
       bucket: TimeBucket.values.byName(row['bucket']! as String),
       at: row['at'] == null ? null : ClockTime.parse(row['at']! as String),
@@ -208,6 +171,7 @@ class TaskStore {
         'check_on_it': task.checkOnIt ? 1 : 0,
         'person': task.person,
         'person_id': task.personId,
+        'business_id': task.businessId,
         'day': TaskCalendar.iso(task.day),
         'bucket': task.bucket.name,
         'at': task.at?.toString(),

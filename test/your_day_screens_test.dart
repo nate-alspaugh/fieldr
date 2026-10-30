@@ -15,7 +15,7 @@ void main() {
 
   setUp(() async {
     h = await Harness.open();
-    await h.archive.tasks.seedPeople(const [
+    await h.archive.directory.seedPeople(const [
       Person(
         name: 'Priya Oakes',
         company: 'Oakwood Aggregates',

@@ -122,6 +122,7 @@ class PulledTask {
     required this.checkOnIt,
     this.person,
     this.personId,
+    this.businessId,
     required this.day,
     required this.bucket,
     this.at,
@@ -145,6 +146,7 @@ class PulledTask {
   final bool checkOnIt;
   final String? person;
   final int? personId;
+  final int? businessId;
   final DateTime day;
   final TimeBucket bucket;
   final ClockTime? at;

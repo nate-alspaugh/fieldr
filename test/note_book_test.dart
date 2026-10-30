@@ -210,7 +210,7 @@ void main() {
     final notes = await book.summaries();
     expect(notes.single.title, 'Imported recording');
     expect(notes.single.kind, NoteKind.quick);
-    expect(await archive.database.getVersion(), 4);
+    expect(await archive.database.getVersion(), 5);
     expect(await archive.tasks.openTasks(today: DateTime(2026, 10, 29), now: DateTime(2026, 10, 29)), isEmpty);
     await archive.close();
     await home.delete(recursive: true);
@@ -227,6 +227,7 @@ void main() {
           await db.execute('CREATE TABLE notes (id TEXT PRIMARY KEY, title TEXT NOT NULL, origin TEXT NOT NULL, created_at INTEGER NOT NULL)');
           await db.execute('CREATE TABLE note_files (note_id TEXT NOT NULL REFERENCES notes (id), name TEXT NOT NULL, bytes INTEGER NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY (note_id, name))');
           await db.execute('CREATE TABLE imports (source TEXT PRIMARY KEY, note_id TEXT NOT NULL REFERENCES notes (id), imported_at INTEGER NOT NULL)');
+          await db.execute("CREATE TABLE people (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, company TEXT NOT NULL DEFAULT '', teammate INTEGER NOT NULL DEFAULT 0, takes_orders INTEGER NOT NULL DEFAULT 0, phone TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '')");
           await TaskStore.createTables(db);
           await db.insert('notes', {'id': 'import-abc', 'title': 'Imported recording', 'origin': 'imported', 'created_at': 1});
           await db.insert('note_files', {'note_id': 'import-abc', 'name': 'audio.wav', 'bytes': 44 + 32000, 'sha256': 'x'});
@@ -245,7 +246,7 @@ void main() {
     expect((await book.summaries()).single.title, 'Imported recording');
     expect([for (final p in await archive.tasks.people()) p.name], ['Karen Liu']);
     expect(await book.lists(), isNotEmpty);
-    expect(await archive.database.getVersion(), 4);
+    expect(await archive.database.getVersion(), 5);
     await archive.close();
     await home.delete(recursive: true);
   });
@@ -275,7 +276,7 @@ void main() {
       path: path,
       root: home,
     );
-    expect(await archive.database.getVersion(), 4);
+    expect(await archive.database.getVersion(), 5);
     final kept = (await archive.tasks.onDay(DateTime(2026, 10, 30))).single;
     expect(kept.what, 'retread pricing');
     expect(kept.notes, '');

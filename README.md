@@ -120,8 +120,10 @@ lib/
 │                               topics, tasks after a sentence end, running summary
 ├── tasks.dart                  task kinds, buckets, the AI's task lines, Pulled so far
 ├── task_calendar.dart          the calendar the AI picks days from, weekday check
-├── people.dart                 people and the name shortlist
-├── task_store.dart             tasks, their source notes and people in the database
+├── people.dart                 people, their phone-contact card and the name shortlist
+├── directory.dart              businesses, map positions, miles, visit counts
+├── directory_store.dart        people, businesses and note links in the database
+├── task_store.dart             tasks and their source notes in the database
 ├── your_day.dart               a day's sections (Up next, Later, Anytime, Done,
 │                               Overdue), row wording, getting-started steps
 ├── say_a_task.dart             "Hold and say it": one sentence through the task check
@@ -161,9 +163,9 @@ Every recording is kept as its own note. Nothing is overwritten.
 
 - `<files>` is the app's external files folder on Android (reachable with
   `adb pull`) and Application Support on iOS and macOS.
-- The database (`fieldr.db`, in Application Support, version 4) lists the notes and each file's
+- The database (`fieldr.db`, in Application Support, version 5) lists the notes and each file's
   size and SHA-256. It never holds audio. It also holds tasks, which note each task
-  was said in (with the exact words and when), and people. Each task has a day,
+  was said in (with the exact words and when), people and businesses. Each task has a day,
   a time or Anytime, a status (open, done, dismissed), how it got done, and notes.
 - On start, an old `last-entry.wav` (and `last-entry.json`) is **copied** into a note
   named "Imported recording", then checked by size and hash. The originals stay

@@ -82,7 +82,7 @@ Future<void> _seedDevDirectory() async {
       for (final json in jsonDecode(file.readAsStringSync()) as List)
         Person.fromJson(json as Map<String, dynamic>),
     ];
-    final added = await archive.tasks.seedPeople(people);
+    final added = await archive.directory.seedPeople(people);
     DiagLog.line('FNPEOPLE dev seed added=$added of ${people.length}');
   } catch (e) {
     DiagLog.line('FNPEOPLE dev seed failed: $e');

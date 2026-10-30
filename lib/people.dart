@@ -1,24 +1,145 @@
 import 'package:flutter/foundation.dart';
 
+enum PersonOrigin { manual, phone, csv, note, seed }
+
+@immutable
+class ContactCard {
+  const ContactCard({
+    required this.name,
+    this.company = '',
+    this.role = '',
+    this.phone = '',
+    this.email = '',
+    this.address = '',
+  });
+
+  final String name;
+  final String company;
+  final String role;
+  final String phone;
+  final String email;
+  final String address;
+
+  Map<String, String> toJson() => {
+        'name': name,
+        'company': company,
+        'role': role,
+        'phone': phone,
+        'email': email,
+        'address': address,
+      };
+
+  factory ContactCard.fromJson(Map<String, dynamic> json) => ContactCard(
+        name: json['name'] as String? ?? '',
+        company: json['company'] as String? ?? '',
+        role: json['role'] as String? ?? '',
+        phone: json['phone'] as String? ?? '',
+        email: json['email'] as String? ?? '',
+        address: json['address'] as String? ?? '',
+      );
+
+  List<String> differencesFrom(ContactCard other) {
+    final mine = toJson();
+    final theirs = other.toJson();
+    return [
+      for (final key in mine.keys)
+        if (mine[key]!.trim() != theirs[key]!.trim()) key,
+    ];
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ContactCard && differencesFrom(other).isEmpty;
+
+  @override
+  int get hashCode => Object.hashAll(toJson().values.map((v) => v.trim()));
+}
+
+@immutable
+class Heard {
+  const Heard({required this.noteId, required this.quote, this.atMs});
+
+  final String noteId;
+  final String quote;
+  final int? atMs;
+}
+
 @immutable
 class Person {
   const Person({
     this.id,
     required this.name,
     this.company = '',
+    this.role = '',
     this.teammate = false,
     this.takesOrders = false,
     this.phone = '',
     this.email = '',
+    this.address = '',
+    this.businessId,
+    this.phoneContactId,
+    this.pushed,
+    this.origin = PersonOrigin.manual,
+    this.heard,
   });
 
   final int? id;
   final String name;
   final String company;
+  final String role;
   final bool teammate;
   final bool takesOrders;
   final String phone;
   final String email;
+  final String address;
+  final int? businessId;
+  final String? phoneContactId;
+  final ContactCard? pushed;
+  final PersonOrigin origin;
+  final Heard? heard;
+
+  ContactCard get card => ContactCard(
+        name: name,
+        company: company,
+        role: role,
+        phone: phone,
+        email: email,
+        address: address,
+      );
+
+  bool get onPhone => phoneContactId != null;
+
+  Person copyWith({
+    int? id,
+    String? name,
+    String? company,
+    String? role,
+    bool? teammate,
+    bool? takesOrders,
+    String? phone,
+    String? email,
+    String? address,
+    int? Function()? businessId,
+    String? Function()? phoneContactId,
+    ContactCard? Function()? pushed,
+  }) =>
+      Person(
+        id: id ?? this.id,
+        name: name ?? this.name,
+        company: company ?? this.company,
+        role: role ?? this.role,
+        teammate: teammate ?? this.teammate,
+        takesOrders: takesOrders ?? this.takesOrders,
+        phone: phone ?? this.phone,
+        email: email ?? this.email,
+        address: address ?? this.address,
+        businessId: businessId == null ? this.businessId : businessId(),
+        phoneContactId:
+            phoneContactId == null ? this.phoneContactId : phoneContactId(),
+        pushed: pushed == null ? this.pushed : pushed(),
+        origin: origin,
+        heard: heard,
+      );
 
   String get _reach => phone.isNotEmpty && email.isNotEmpty
       ? 'has phone and email'
@@ -36,10 +157,12 @@ class Person {
         id: json['id'] as int?,
         name: json['name'] as String,
         company: json['company'] as String? ?? '',
+        role: json['title'] as String? ?? '',
         teammate: json['role'] == 'teammate' || json['teammate'] == true,
         takesOrders: json['takes_orders'] == true,
         phone: json['phone'] as String? ?? '',
         email: json['email'] as String? ?? '',
+        origin: PersonOrigin.seed,
       );
 }
 

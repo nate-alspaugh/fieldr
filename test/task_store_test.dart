@@ -134,8 +134,8 @@ void main() {
 
   test('people are seeded once and read back with their flags', () async {
     const steve = Person(name: 'Steve Moran', teammate: true, takesOrders: true);
-    expect(await archive.tasks.seedPeople(const [steve]), 1);
-    expect(await archive.tasks.seedPeople(const [steve]), 0);
+    expect(await archive.directory.seedPeople(const [steve]), 1);
+    expect(await archive.directory.seedPeople(const [steve]), 0);
     final people = await archive.tasks.people();
     expect(people.single.name, 'Steve Moran');
     expect(people.single.takesOrders, isTrue);
