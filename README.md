@@ -10,8 +10,9 @@ industrial B2B field-sales reps (truck/trailer, heavy equipment, tire, HVAC).
 Built with **Flutter**, Android-first. Speech recognition runs on-device via
 **sherpa-onnx** with a streaming NeMo fast-conformer model. Coverage checking runs
 on-device via **Gemma 4 E2B**: one check reads the whole entry so far, checks off the
-topics it covers and quotes the words that prove each one. One-time model download at
-setup, then it works with no network at all.
+topics it covers and quotes the words that prove each one. The first check after each
+sentence ends also pulls new tasks from that sentence, in the same prompt. One-time
+model download at setup, then it works with no network at all.
 
 ## Run it
 
@@ -34,7 +35,10 @@ flutter build macos --debug --dart-define=FN_MAC_REPLAYS=3
 
 With `FN_MAC_REPLAYS` set, the app runs Set up, copy-imports `last-entry.wav` as a
 saved note (once per distinct file), replays that note that many times, writes
-`fieldr.log`, and quits. Its files live in
+`fieldr.log`, and quits. `--dart-define=FN_DB_FILE=<name>.db` gives a test session its
+own database (notes, tasks, people), so earlier sessions' tasks are not offered to the AI.
+A `dev-directory.json` in the app folder seeds the people list once, until the
+Directory exists. Its files live in
 `~/Library/Containers/com.fieldnote.fieldNoteCapture/Data/Library/Application Support/com.fieldnote.fieldNoteCapture/`.
 Put a copy of `gemma-4-E2B-it.litertlm` and a copy of the clip (as `last-entry.wav`)
 there first. The Mac build never downloads the AI model.
@@ -46,7 +50,12 @@ lib/
 ├── main.dart                   startup: log, old-recording import, AI engine
 ├── entry_screen.dart           record, live checkmarks, Stop, Replay a saved note
 ├── coverage_engine.dart        what a check returns and how it is applied
-├── engines/reread_engine.dart  each check re-reads the whole entry in a fresh chat
+├── engines/reread_engine.dart  each check re-reads the whole entry in a fresh chat;
+│                               topics, tasks after a sentence end, running summary
+├── tasks.dart                  task kinds, buckets, the AI's task lines, Pulled so far
+├── task_calendar.dart          the calendar the AI picks days from, weekday check
+├── people.dart                 people and the name shortlist
+├── task_store.dart             tasks, their source notes and people in the database
 ├── engine_choice.dart          which engine the app runs
 ├── judge_model.dart            loads Gemma 4 E2B on the device
 ├── lab.dart                    dev mode: feeds fixed transcripts (FN_LAB)
@@ -78,7 +87,8 @@ Every recording is kept as its own note. Nothing is overwritten.
 - `<files>` is the app's external files folder on Android (reachable with
   `adb pull`) and Application Support on iOS and macOS.
 - The database (`fieldr.db`, in Application Support) lists the notes and each file's
-  size and SHA-256. It never holds audio.
+  size and SHA-256. It never holds audio. It also holds tasks, which note each task
+  was said in (with the exact words and when), and people.
 - On start, an old `last-entry.wav` (and `last-entry.json`) is **copied** into a note
   named "Imported recording", then checked by size and hash. The originals stay
   where they are. The same file is never imported twice.
@@ -87,8 +97,9 @@ Every recording is kept as its own note. Nothing is overwritten.
 ## Status
 
 The capture loop works: streaming transcription, live coverage checkmarks with proof
-quotes, and an end-of-entry report of what got missed. Every recording is saved as a
-note. Follow-up extraction and search are not built yet.
+quotes, live tasks with proof quotes ("Pulled so far"), and an end-of-entry report of
+what got missed. Every recording is saved as a note, with its tasks. Search is not
+built yet.
 
 ## Licence
 

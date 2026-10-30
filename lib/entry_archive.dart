@@ -8,6 +8,7 @@ import 'package:sqflite/sqflite.dart';
 import 'app_paths.dart';
 import 'model_config.dart';
 import 'spoken_timeline.dart';
+import 'task_store.dart';
 import 'wav.dart';
 
 class Spoken {
@@ -89,6 +90,8 @@ class EntryArchive {
   final Database _db;
   final Directory root;
 
+  late final TaskStore tasks = TaskStore(_db);
+
   static const String audioFile = 'audio.wav';
   static const String sentencesFile = 'sentences.json';
   static const String wordsFile = 'words.json';
@@ -117,9 +120,10 @@ class EntryArchive {
     final db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: _create,
+        onUpgrade: _upgrade,
       ),
     );
     return EntryArchive._(db, root);
@@ -143,6 +147,11 @@ class EntryArchive {
           'note_id TEXT NOT NULL REFERENCES notes (id), '
           'imported_at INTEGER NOT NULL)');
     await batch.commit(noResult: true);
+    await TaskStore.createTables(db);
+  }
+
+  static Future<void> _upgrade(Database db, int from, int to) async {
+    if (from < 2) await TaskStore.createTables(db);
   }
 
   Future<void> close() => _db.close();
