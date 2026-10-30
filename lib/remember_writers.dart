@@ -55,8 +55,8 @@ People and companies this recap may be about:
 Already worth remembering:
 {{known}}
 
-List new facts worth remembering for the next visit: how someone likes to work, what they decide or schedule, their situation or plans. Use only someone the recap is really about, and skip a fact that fits no one listed. Leave out tasks to do, and anything already listed. Answer with one line per fact:
-FACT: S1 | the fact in under 10 words | words: the exact words from the recap that say it
+List new facts worth remembering for the next visit: how someone likes to work, what they decide or schedule, their situation or plans. Use only someone the recap is really about, and skip a fact that fits no one listed. Leave out tasks to do, and anything already listed. Answer with one line per fact, in this form:
+FACT | words: the exact words from the recap that say it | who: S1 | fact: the fact in under 10 words
 Write at most 4 lines. If there is nothing new, write NONE.''';
 
   String get prompt {
@@ -70,9 +70,14 @@ Write at most 4 lines. If there is nothing new, write NONE.''';
     ];
     return template
         .replaceAll('{{recap}}', recap)
-        .replaceAll('{{subjects}}',
-            [for (final s in subjects) '${s.ref} ${s.label}'].join('\n'))
-        .replaceAll('{{known}}', known.isEmpty ? 'none' : known.toSet().join('\n'));
+        .replaceAll(
+          '{{subjects}}',
+          [for (final s in subjects) '${s.ref} ${s.label}'].join('\n'),
+        )
+        .replaceAll(
+          '{{known}}',
+          known.isEmpty ? 'none' : known.toSet().join('\n'),
+        );
   }
 }
 
@@ -88,19 +93,61 @@ class FactLine {
 class FactLines {
   FactLines._();
 
-  static final RegExp _line =
-      RegExp(r'FACT\s*:\s*(S\d+)\s*\|([^|]+)\|\s*(?:words\s*:)?(.+)$',
-          caseSensitive: false);
+  static final RegExp _head = RegExp(r'FACT(?=\s*[|:])');
+  static final RegExp _ref = RegExp(r'\bS(\d+)\b');
+  static final RegExp _labelled = RegExp(
+    r'^\s*(words|who|fact)\s*:(.*)$',
+    caseSensitive: false,
+    dotAll: true,
+  );
 
-  static List<FactLine> parse(String raw) => [
-        for (final row in raw.split('\n'))
-          if (_line.firstMatch(row) case final m?)
-            FactLine(
-              ref: m.group(1)!.toUpperCase(),
-              text: _clean(m.group(2)!),
-              quote: _clean(m.group(3)!),
-            ),
-      ];
+  static List<FactLine> parse(String raw) {
+    final out = <FactLine>[];
+    for (final row in raw.split('\n')) {
+      final starts = [for (final m in _head.allMatches(row)) m.start];
+      for (final (i, start) in starts.indexed) {
+        final chunk = row
+            .substring(
+              start + 4,
+              i + 1 < starts.length ? starts[i + 1] : row.length,
+            )
+            .replaceFirst(RegExp(r'^\s*:'), '');
+        final line = _one(chunk);
+        if (line != null) out.add(line);
+      }
+    }
+    return out;
+  }
+
+  static FactLine? _one(String chunk) {
+    final fields = <String, String>{};
+    final loose = <String>[];
+    for (final part in chunk.split('|')) {
+      final m = _labelled.firstMatch(part);
+      if (m != null) {
+        fields.putIfAbsent(
+          m.group(1)!.toLowerCase(),
+          () => _clean(m.group(2)!),
+        );
+      } else if (part.trim().isNotEmpty) {
+        loose.add(part);
+      }
+    }
+    final ref = _ref.firstMatch(fields['who'] ?? loose.join(' '));
+    if (ref == null) return null;
+    final text =
+        fields['fact'] ??
+        [
+          for (final l in loose)
+            if (_ref.firstMatch(l)?.group(0) != l.trim()) _clean(l),
+        ].where((l) => l.isNotEmpty).firstOrNull;
+    if (text == null || text.isEmpty) return null;
+    return FactLine(
+      ref: 'S${ref.group(1)}',
+      text: text,
+      quote: fields['words'] ?? text,
+    );
+  }
 
   static String _clean(String s) {
     var v = s.trim();
@@ -122,20 +169,21 @@ class FactLines {
     final out = <Fact>[];
     final said = <String>{};
     for (final line in lines) {
-      final subject =
-          ask.subjects.where((s) => s.ref == line.ref).firstOrNull;
+      final subject = ask.subjects.where((s) => s.ref == line.ref).firstOrNull;
       if (subject == null || line.text.isEmpty) continue;
       final quote = Quotes.verbatimFrom(line.quote, ask.transcript);
       if (quote == null) continue;
       if (!said.add('${line.ref}|${line.text.toLowerCase()}')) continue;
-      out.add(Fact(
-        noteId: noteId,
-        personId: subject.personId,
-        businessId: subject.personId == null ? subject.businessId : null,
-        text: line.text[0].toUpperCase() + line.text.substring(1),
-        quote: quote,
-        createdAt: at,
-      ));
+      out.add(
+        Fact(
+          noteId: noteId,
+          personId: subject.personId,
+          businessId: subject.personId == null ? subject.businessId : null,
+          text: line.text[0].toUpperCase() + line.text.substring(1),
+          quote: quote,
+          createdAt: at,
+        ),
+      );
     }
     return out;
   }
@@ -159,7 +207,9 @@ class GemmaFactWriter implements FactWriter {
     final turn = await _judge.open(maxOutputTokens: replyTokens);
     try {
       final reply = await turn.ask(prompt);
-      DiagLog.line('FNFACTS ${reply.millis}ms raw="${Quotes.clip(reply.text)}"');
+      DiagLog.line(
+        'FNFACTS ${reply.millis}ms raw="${Quotes.clip(reply.text)}"',
+      );
       return reply.text;
     } finally {
       await turn.close();
@@ -235,8 +285,12 @@ class FactKeeper extends ChangeNotifier {
     final transcript = detail?.transcript.trim() ?? '';
     final subjects = await subjectsOf(noteId, detail);
     if (detail == null || transcript.isEmpty || subjects.isEmpty) {
-      await remembered.saveRun(noteId, FactRunOutcome.noSubject, const [],
-          at: _now());
+      await remembered.saveRun(
+        noteId,
+        FactRunOutcome.noSubject,
+        const [],
+        at: _now(),
+      );
       DiagLog.line('FNFACTS note=$noteId no subject');
       return FactRunOutcome.noSubject;
     }
@@ -247,22 +301,35 @@ class FactKeeper extends ChangeNotifier {
       ))
         if (f.noteId != noteId) f,
     ];
-    final ask =
-        FactAsk(transcript: transcript, subjects: subjects, known: known);
+    final ask = FactAsk(
+      transcript: transcript,
+      subjects: subjects,
+      known: known,
+    );
     final raw = await writer.ask(ask.prompt);
     if (raw == null) return FactRunOutcome.skipped;
-    final facts = FactLines.keep(FactLines.parse(raw), ask,
-        noteId: noteId, at: _now());
-    final outcome =
-        facts.isEmpty ? FactRunOutcome.nothingNew : FactRunOutcome.written;
+    final facts = FactLines.keep(
+      FactLines.parse(raw),
+      ask,
+      noteId: noteId,
+      at: _now(),
+    );
+    final outcome = facts.isEmpty
+        ? FactRunOutcome.nothingNew
+        : FactRunOutcome.written;
     await remembered.saveRun(noteId, outcome, facts, at: _now());
-    DiagLog.line('FNFACTS note=$noteId kept=${facts.length} '
-        'subjects=${[for (final s in subjects) s.label].join('; ')}');
+    DiagLog.line(
+      'FNFACTS note=$noteId kept=${facts.length} '
+      'subjects=${[for (final s in subjects) s.label].join('; ')}',
+    );
     if (!_disposed) notifyListeners();
     return outcome;
   }
 
-  Future<List<FactSubject>> subjectsOf(String noteId, NoteDetail? detail) async {
+  Future<List<FactSubject>> subjectsOf(
+    String noteId,
+    NoteDetail? detail,
+  ) async {
     final directory = book.archive.directory;
     final clients = ClientIndex(
       people: await directory.people(),
@@ -271,11 +338,12 @@ class FactKeeper extends ChangeNotifier {
     final peopleIds = <int>{};
     final businessIds = <int>{};
     for (final row in await book.archive.database.rawQuery(
-        'SELECT person_id, business_id FROM note_links WHERE note_id = ? '
-        'UNION SELECT t.person_id, t.business_id FROM tasks t '
-        'WHERE t.done_note = ? OR t.id IN '
-        '(SELECT task_id FROM task_sources WHERE note_id = ?)',
-        [noteId, noteId, noteId])) {
+      'SELECT person_id, business_id FROM note_links WHERE note_id = ? '
+      'UNION SELECT t.person_id, t.business_id FROM tasks t '
+      'WHERE t.done_note = ? OR t.id IN '
+      '(SELECT task_id FROM task_sources WHERE note_id = ?)',
+      [noteId, noteId, noteId],
+    )) {
       if (row['person_id'] case final int id) peopleIds.add(id);
       if (row['business_id'] case final int id) businessIds.add(id);
     }
@@ -308,25 +376,29 @@ class FactKeeper extends ChangeNotifier {
       final p = clients.person(id);
       if (p == null) continue;
       final at = clients.businessOfPerson(p)?.name ?? p.company;
-      subjects.add(FactSubject(
-        ref: 'S${subjects.length + 1}',
-        label: [
-          p.name,
-          if (p.teammate) 'your teammate',
-          if (p.role.isNotEmpty) p.role,
-          if (at.isNotEmpty) 'at $at',
-        ].join(', '),
-        personId: id,
-      ));
+      subjects.add(
+        FactSubject(
+          ref: 'S${subjects.length + 1}',
+          label: [
+            p.name,
+            if (p.teammate) 'your teammate',
+            if (p.role.isNotEmpty) p.role,
+            if (at.isNotEmpty) 'at $at',
+          ].join(', '),
+          personId: id,
+        ),
+      );
     }
     for (final id in businessIds) {
       final b = clients.business(id);
       if (b == null) continue;
-      subjects.add(FactSubject(
-        ref: 'S${subjects.length + 1}',
-        label: '${b.name} (the company)',
-        businessId: id,
-      ));
+      subjects.add(
+        FactSubject(
+          ref: 'S${subjects.length + 1}',
+          label: '${b.name} (the company)',
+          businessId: id,
+        ),
+      );
     }
     return subjects;
   }
@@ -380,35 +452,47 @@ TIP: TIMING or PERSON or AVOID or IDEA | a tip of 3 to 6 words | one sentence sa
   String get prompt => template
       .replaceAll('{{client}}', client)
       .replaceAll(
-          '{{notes}}',
-          [
-            for (final n in notes.take(keepNotes))
-              '${_month[n.at.month - 1]} ${n.at.day}: ${n.lines.join(' ')}',
-          ].join('\n'))
+        '{{notes}}',
+        [
+          for (final n in notes.take(keepNotes))
+            '${_month[n.at.month - 1]} ${n.at.day}: ${n.lines.join(' ')}',
+        ].join('\n'),
+      )
       .replaceAll('{{facts}}', facts.isEmpty ? 'none' : facts.join('\n'));
 
   static const List<String> _month = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct',
-    'Nov', 'Dec',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
 
-  static final RegExp _line =
-      RegExp(r'TIP\s*:\s*([A-Za-z]+)\s*\|([^|]+)\|(.+)$', caseSensitive: false);
+  static final RegExp _line = RegExp(
+    r'TIP\s*:\s*([A-Za-z]+)\s*\|([^|]+)\|(.+)$',
+    caseSensitive: false,
+  );
 
   static List<ClientTip> parse(String raw) => [
-        for (final row in raw.split('\n'))
-          if (_line.firstMatch(row) case final m?)
-            if (FactLines._clean(m.group(2)!) case final title
-                when title.isNotEmpty)
-              ClientTip(
-                kind: TipKind.fromWord(m.group(1)!),
-                title: title,
-                detail: _sentence(FactLines._clean(m.group(3)!)),
-              ),
-      ].take(3).toList();
+    for (final row in raw.split('\n'))
+      if (_line.firstMatch(row) case final m?)
+        if (FactLines._clean(m.group(2)!) case final title
+            when title.isNotEmpty)
+          ClientTip(
+            kind: TipKind.fromWord(m.group(1)!),
+            title: title,
+            detail: _sentence(FactLines._clean(m.group(3)!)),
+          ),
+  ].take(3).toList();
 
-  static String _sentence(String s) =>
-      s.isEmpty || s.endsWith('.') ? s : '$s.';
+  static String _sentence(String s) => s.isEmpty || s.endsWith('.') ? s : '$s.';
 }
 
 abstract class TipWriter {

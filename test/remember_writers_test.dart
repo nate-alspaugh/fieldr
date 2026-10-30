@@ -120,6 +120,26 @@ void main() {
     keeper.dispose();
   });
 
+  test('fact lines parse with words first, the old order, or no words', () {
+    final lines = FactLines.parse(
+      'FACT | words: she schedules all the tire work | who: S1 | fact: schedules the tire work\n'
+      'FACT: S2 | down a mechanic | words: the shop is down a mechanic\n'
+      'FACT: S1 | wants to walk the yard with her\n'
+      'nothing here\n'
+      'FACT | who: S3 | words: x\n',
+    );
+    expect([for (final l in lines) (l.ref, l.text, l.quote)], [
+      ('S1', 'schedules the tire work', 'she schedules all the tire work'),
+      ('S2', 'down a mechanic', 'the shop is down a mechanic'),
+      ('S1', 'wants to walk the yard with her', 'wants to walk the yard with her'),
+    ]);
+  });
+
+  test('the prompt asks for the words first, like a task line', () {
+    expect(FactAsk.template,
+        contains('FACT | words: the exact words from the recap that say it | who: S1 | fact:'));
+  });
+
   test('a fact whose words were never said is dropped', () async {
     await note(1);
     final keeper = FactKeeper(

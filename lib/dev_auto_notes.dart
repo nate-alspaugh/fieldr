@@ -178,9 +178,9 @@ class DevAutoNotes {
     try {
       final view = WidgetsBinding.instance.renderViews.first;
       final layer = view.debugLayer! as OffsetLayer;
-      final image = await layer.toImage(
-        Offset.zero & view.flutterView.physicalSize,
-      );
+      final image = await layer
+          .toImage(Offset.zero & view.flutterView.physicalSize)
+          .timeout(const Duration(seconds: 20));
       final png = await image.toByteData(format: ui.ImageByteFormat.png);
       await File(path).writeAsBytes(png!.buffer.asUint8List());
       DiagLog.line('FNPREP shot=$path');
