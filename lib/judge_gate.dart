@@ -36,7 +36,11 @@ class _GatedTurn implements JudgeTurn {
   Future<int> sizeInTokens(String prompt) => _turn.sizeInTokens(prompt);
 
   @override
-  Future<Reply> ask(String prompt) => _turn.ask(prompt);
+  Future<Reply> ask(
+    String prompt, {
+    void Function(String piece)? onPiece,
+  }) =>
+      _turn.ask(prompt, onPiece: onPiece);
 
   @override
   Future<void> close() async {

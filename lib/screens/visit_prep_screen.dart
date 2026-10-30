@@ -134,7 +134,7 @@ class _VisitPrepScreenState extends State<VisitPrepScreen> {
 
   Future<void> _openTask(PulledTask t) async {
     await Navigator.of(context)
-        .push(fieldrRoute<void>((_) => TaskPage(taskId: t.id!)));
+        .push(fieldrRoute<void>((_) => taskPageFor(t)));
     await _load();
   }
 

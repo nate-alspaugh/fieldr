@@ -36,6 +36,8 @@ Record shows "Getting ready… NN%" until they are in. After that, fully offline
 | `FN_AUTO_NOTES=<a.wav,b.wav>` | skips setup, then records one note per listed clip copy in `<files>` on the default list through the real Recording and Summary screens, waits for the summary, and holds it `FN_AUTO_HOLD_SECONDS` (default 15). Logs the day and section each of the note's tasks landed on (`FNDAY`). Quits after the last one on a Mac |
 | `FN_CALENDAR=<name>` | on start, if no calendar is chosen yet and calendar access is already granted, picks the phone calendar with that name for visits. For test runs before Settings is reached |
 | `FN_AUTO_PREP=true` | with `FN_AUTO_NOTES`: after the last note, waits for the worth-remembering job, opens Visit Prep for the newest open visit, logs what it shows (`FNPREP`) and saves `prep-shot.png` in `<files>` |
+| `FN_AUTO_PAGES=true` | with `FN_AUTO_NOTES`: after each note, opens the page of each of its call, message and order tasks, waits for the AI draft, and logs it (`FNPAGE`) |
+| `FN_REP_NAME=<name>` | with `FN_AUTO_NOTES`: sets the rep's name that drafts are signed with |
 | `FN_WRONG_WEEKDAY=true` | with `FN_AUTO_NOTES`: shifts the weekday of every day the AI names by one, to show the app's weekday check flag it ("Check the day") |
 
 ## Mac test build (dev only, never shipped)
@@ -112,7 +114,8 @@ lib/
 ├── note_writers.dart           summary and title writer; topic-by-voice writer
 ├── live_tasks.dart             tasks during a note: when to ask, Pulled so far, save
 ├── judge_gate.dart             one AI turn at a time across checks and writers
-├── dev_auto_notes.dart         dev only: replays clip copies through the screens
+├── dev_auto_notes.dart         dev only: replays clip copies through the screens,
+│                               then opens each task page (FN_AUTO_PAGES)
 ├── note_playback.dart          plays a note's audio from any moment
 ├── transcript_edits.dart       a fixed line re-checks the topics and items it proved
 ├── topic_voice.dart            say a topic, get a name and meaning
@@ -139,6 +142,9 @@ lib/
 ├── clients.dart, client_notes.dart  which business a task or note belongs to
 ├── remembered_store.dart       facts, tips, brief times and seen briefs in the database
 ├── task_store.dart             tasks and their source notes in the database
+├── task_drafts.dart            task-page drafts: prompts, tone rewrites, order
+│                               fields kept only when said, word-by-word writing
+├── hand_off.dart               opens the dialer, Messages or Mail with the draft
 ├── your_day.dart               a day's sections (Up next, Later, Anytime, Done,
 │                               Overdue), row wording, getting-started steps
 ├── visit_calendar.dart         phone calendars, events and their times, links

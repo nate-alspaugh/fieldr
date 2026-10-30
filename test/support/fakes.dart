@@ -21,6 +21,7 @@ import 'package:field_note_capture/note_models.dart';
 import 'package:field_note_capture/note_playback.dart';
 import 'package:field_note_capture/note_writers.dart';
 import 'package:field_note_capture/spoken_timeline.dart';
+import 'package:field_note_capture/task_drafts.dart';
 import 'package:field_note_capture/tasks.dart';
 import 'package:field_note_capture/transcriber.dart';
 
@@ -299,6 +300,42 @@ class FakeCloud implements CloudSwitch {
   }
 }
 
+class FakeDraftWriter implements DraftWriter {
+  FakeDraftWriter(this.reply);
+
+  String Function(String prompt) reply;
+  @override
+  bool ready = true;
+  final List<String> prompts = [];
+  final List<String> seen = [];
+  Completer<void>? hold;
+  int holdAfterWords = 1;
+
+  @override
+  Future<String> write(
+    String prompt, {
+    required int maxTokens,
+    required void Function(String soFar) onText,
+  }) async {
+    prompts.add(prompt);
+    final text = reply(prompt);
+    final pieces = RegExp(r'\S+\s*').allMatches(text).map((m) => m[0]!);
+    var soFar = '';
+    for (final (i, piece) in pieces.indexed) {
+      soFar += piece;
+      seen.add(soFar);
+      onText(soFar);
+      final wait = hold;
+      if (wait != null && i + 1 == holdAfterWords) {
+        hold = null;
+        await wait.future;
+      }
+      await Future<void>.delayed(Duration.zero);
+    }
+    return text;
+  }
+}
+
 class Harness {
   Harness._(this.home, this.archive, this.book);
 
@@ -318,6 +355,9 @@ class Harness {
   );
   final DateTime now = DateTime(2026, 10, 29, 10, 40);
   List<PulledItem> Function(CheckResult) readPulled = noPulledItems;
+  DraftWriter drafts = const NoDraftWriter();
+  final List<Uri> opened = [];
+  bool opens = true;
 
   static bool _ffi = false;
 
@@ -354,6 +394,11 @@ class Harness {
         readPulled: (r) => readPulled(r),
         files: files,
         cloud: cloud,
+        drafts: drafts,
+        openUri: (uri) async {
+          opened.add(uri);
+          return opens;
+        },
         now: () => now,
       );
 

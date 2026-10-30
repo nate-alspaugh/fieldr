@@ -261,6 +261,14 @@ class DirectoryStore {
           row['note_id']! as String,
       ];
 
+  Future<Business?> businessOfNote(String noteId) async {
+    final rows = await _db.rawQuery(
+        'SELECT b.* FROM note_links l JOIN businesses b ON b.id = l.business_id '
+        'WHERE l.note_id = ? ORDER BY b.id LIMIT 1',
+        [noteId]);
+    return rows.isEmpty ? null : _business(rows.single);
+  }
+
   static const String _visitNotes = "SELECT note_id FROM note_meta "
       "WHERE kind = 'visit' AND deleted_at IS NULL";
 

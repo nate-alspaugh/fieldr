@@ -38,7 +38,10 @@ class _FakeTurn implements JudgeTurn {
   }
 
   @override
-  Future<Reply> ask(String prompt) async {
+  Future<Reply> ask(
+    String prompt, {
+    void Function(String piece)? onPiece,
+  }) async {
     judge.calls.add('ask');
     judge.asked.add(prompt);
     return Reply(

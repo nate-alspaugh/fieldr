@@ -11,7 +11,6 @@ import '../widgets/parts.dart';
 import '../your_day.dart';
 import 'day_parts.dart';
 import 'task_page.dart';
-import 'visit_prep_screen.dart';
 
 IconData lineIcon(LineKind kind) => switch (kind) {
       LineKind.order => Icons.inventory_2_outlined,
@@ -25,10 +24,7 @@ IconData lineIcon(LineKind kind) => switch (kind) {
     };
 
 Future<void> openTask(BuildContext context, PulledTask task) =>
-    Navigator.of(context).push(fieldrRoute<void>((_) =>
-        task.kind == TaskKind.visit
-            ? VisitPrepScreen(taskId: task.id!)
-            : TaskPage(taskId: task.id!)));
+    Navigator.of(context).push(fieldrRoute<void>((_) => taskPageFor(task)));
 
 Future<void> openBrief(BuildContext context, BriefOpen open) async {
   final services = Services.of(context);

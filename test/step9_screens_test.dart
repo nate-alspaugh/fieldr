@@ -10,7 +10,7 @@ import 'package:field_note_capture/screens/brief_screens.dart';
 import 'package:field_note_capture/screens/recording_screen.dart';
 import 'package:field_note_capture/screens/settings_screen.dart';
 import 'package:field_note_capture/screens/summary_screen.dart';
-import 'package:field_note_capture/screens/task_page.dart';
+import 'package:field_note_capture/screens/call_task_page.dart';
 import 'package:field_note_capture/screens/visit_prep_screen.dart';
 import 'package:field_note_capture/screens/your_day_screen.dart';
 import 'package:field_note_capture/tasks.dart';
@@ -187,7 +187,7 @@ void main() {
         sources: const [],
       );
       await tester.runAsync(() => h.archive.tasks.add(call));
-      await show(tester, TaskPage(taskId: call.id!), servicesAt(h, morning));
+      await show(tester, CallTaskPage(taskId: call.id!), servicesAt(h, morning));
       await scrollTo(tester, find.text('Cover on this call'));
       expect(find.text('Schedules tire work and signs for deliveries'),
           findsOneWidget);

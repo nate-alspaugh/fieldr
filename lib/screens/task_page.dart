@@ -2,15 +2,26 @@ import 'package:flutter/material.dart';
 
 import '../app_services.dart';
 import '../app_theme.dart';
-import '../call_reminders.dart';
 import '../design_tokens.dart';
 import '../note_models.dart';
 import '../tasks.dart';
 import '../widgets/parts.dart';
 import '../your_day.dart';
+import 'call_task_page.dart';
 import 'day_parts.dart';
+import 'message_task_page.dart';
+import 'order_task_page.dart';
 import 'pick_day_sheet.dart';
 import 'summary_screen.dart';
+import 'visit_prep_screen.dart';
+
+Widget taskPageFor(PulledTask task) => switch (task.kind) {
+  TaskKind.call => CallTaskPage(taskId: task.id!),
+  TaskKind.message => MessageTaskPage(taskId: task.id!),
+  TaskKind.order => OrderTaskPage(taskId: task.id!),
+  TaskKind.visit => VisitPrepScreen(taskId: task.id!),
+  TaskKind.other => TaskPage(taskId: task.id!),
+};
 
 class TaskPage extends StatefulWidget {
   const TaskPage({super.key, required this.taskId});
@@ -24,7 +35,6 @@ class TaskPage extends StatefulWidget {
 class _TaskPageState extends State<TaskPage> {
   PulledTask? _task;
   Map<String, NoteSummary> _notes = const {};
-  List<CallReminder> _reminders = const [];
   final TextEditingController _notesField = TextEditingController();
   bool _loaded = false;
 
@@ -43,18 +53,13 @@ class _TaskPageState extends State<TaskPage> {
   }
 
   Future<void> _load() async {
-    final services = Services.of(context);
-    final book = services.book;
+    final book = Services.of(context).book;
     final task = await book.tasks.task(widget.taskId);
     final notes = {for (final n in await book.summaries()) n.id: n};
-    final reminders = task != null && task.kind == TaskKind.call
-        ? await CallReminders.load(book, task, now: services.now())
-        : const <CallReminder>[];
     if (!mounted) return;
     setState(() {
       _task = task;
       _notes = notes;
-      _reminders = reminders;
       if (task != null && _notesField.text.isEmpty) {
         _notesField.text = task.notes;
       }
@@ -260,15 +265,6 @@ class _TaskPageState extends State<TaskPage> {
               ],
             ),
           ),
-        if (_reminders.isNotEmpty) ...[
-          SizedBox(height: t.s24),
-          SectionHeader(
-            title: 'Cover on this call',
-            trailing:
-                '${_reminders.length} reminder${_reminders.length == 1 ? '' : 's'}',
-          ),
-          for (final (i, r) in _reminders.indexed) _reminder(t, r, i),
-        ],
         if (task.sources.isNotEmpty) ...[
           SizedBox(height: t.s24),
           MicroLabelText(
@@ -280,43 +276,6 @@ class _TaskPageState extends State<TaskPage> {
       ],
     );
   }
-
-  Widget _reminder(Tokens t, CallReminder r, int i) => Tap(
-        key: ValueKey('reminder-$i'),
-        onTap: r.noteId == null
-            ? null
-            : () => Navigator.of(context).push(
-                fieldrRoute<void>((_) => SummaryScreen(noteId: r.noteId!))),
-        label: r.noteId == null ? null : r.title,
-        child: Container(
-          padding: EdgeInsets.symmetric(vertical: t.s16),
-          decoration: BoxDecoration(
-            border: i == _reminders.length - 1
-                ? null
-                : Border(bottom: BorderSide(color: t.line, width: t.hairline)),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: EdgeInsets.only(top: t.s4),
-                child: Icon(Icons.lightbulb_outline, size: 20, color: t.muted),
-              ),
-              SizedBox(width: t.s16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(r.title, style: t.rowTitle.copyWith(fontSize: 17)),
-                    SizedBox(height: t.s2),
-                    Text(r.detail, style: t.secondary),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
 
   Widget _source(Tokens t, TaskSource s, DateTime now) {
     final note = _notes[s.noteId];

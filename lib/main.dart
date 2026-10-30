@@ -34,6 +34,7 @@ import 'remember_writers.dart';
 import 'phone_calendar.dart';
 import 'screens/app_root.dart';
 import 'sherpa_transcriber.dart';
+import 'task_drafts.dart';
 import 'transcriber.dart';
 import 'visit_calendar.dart';
 import 'whereabouts.dart';
@@ -57,7 +58,12 @@ Future<void> main() async {
   final services = await _services();
   final navigator = GlobalKey<NavigatorState>();
   final speech = services.speech;
-  if (DevAutoNotes.enabled) await services.book.markSetupDone();
+  if (DevAutoNotes.enabled) {
+    await services.book.markSetupDone();
+    if (DevAutoNotes.repName.isNotEmpty) {
+      await services.book.setRepName(DevAutoNotes.repName);
+    }
+  }
   runApp(FieldrApp(services: services, navigator: navigator));
   if (!DevAutoNotes.enabled) unawaited(services.briefs.start());
   final facts = services.facts;
@@ -155,6 +161,7 @@ Future<AppServices> _services() async {
     ),
     whereabouts: const PhoneWhereabouts(),
     calendar: calendar,
+    drafts: GemmaDraftWriter(model, judge),
   );
 }
 

@@ -19,7 +19,6 @@ import 'recording_screen.dart';
 import 'settings_screen.dart';
 import 'summary_screen.dart';
 import 'task_page.dart';
-import 'visit_prep_screen.dart';
 
 class YourDayScreen extends StatefulWidget {
   const YourDayScreen({super.key});
@@ -187,13 +186,7 @@ class _YourDayScreenState extends State<YourDayScreen> {
   Future<void> _open(PulledTask task) async {
     await Navigator.of(
       context,
-    ).push(
-      fieldrRoute<void>(
-        (_) => task.kind == TaskKind.visit
-            ? VisitPrepScreen(taskId: task.id!)
-            : TaskPage(taskId: task.id!),
-      ),
-    );
+    ).push(fieldrRoute<void>((_) => taskPageFor(task)));
   }
 
   Future<void> _tick(PulledTask task) async {

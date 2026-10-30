@@ -23,7 +23,7 @@ class Reply {
 abstract class JudgeTurn {
   Future<int> sizeInTokens(String prompt);
 
-  Future<Reply> ask(String prompt);
+  Future<Reply> ask(String prompt, {void Function(String piece)? onPiece});
 
   Future<void> close();
 }
@@ -108,7 +108,10 @@ class _SessionTurn implements JudgeTurn {
   Future<void> close() => _session.close();
 
   @override
-  Future<Reply> ask(String text) async {
+  Future<Reply> ask(
+    String text, {
+    void Function(String piece)? onPiece,
+  }) async {
     final session = _session;
     final sw = Stopwatch()..start();
     await session.addQueryChunk(Message.text(text: text, isUser: true));
@@ -119,6 +122,7 @@ class _SessionTurn implements JudgeTurn {
       if (outTokens == 0) firstTokenMs = sw.elapsedMilliseconds;
       outTokens++;
       buffer.write(token);
+      onPiece?.call(token);
     }
     return Reply(
       text: buffer.toString(),
