@@ -143,10 +143,13 @@ class _ListEditorScreenState extends State<ListEditorScreen> {
               height: 56,
               child: Row(
                 children: [
-                  TextLink(
-                    label: 'Cancel',
-                    color: t.muted,
+                  Tap(
                     onTap: () => Navigator.of(context).pop(),
+                    label: 'Cancel',
+                    child: Text(
+                      'Cancel',
+                      style: t.body.copyWith(fontSize: 17, color: t.muted),
+                    ),
                   ),
                   const Spacer(),
                   Tap(

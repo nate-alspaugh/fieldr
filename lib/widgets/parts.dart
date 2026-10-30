@@ -99,6 +99,11 @@ class _TapState extends State<Tap> {
   @override
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
+    if (widget.onTap == null &&
+        widget.onLongPress == null &&
+        widget.label == null) {
+      return widget.child;
+    }
     return Semantics(
       container: true,
       button: widget.onTap != null,
