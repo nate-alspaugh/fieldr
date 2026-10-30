@@ -6,7 +6,6 @@ import 'diag_log.dart';
 
 class RecordingControl {
   RecordingControl({required void Function() onStopTapped}) {
-    if (!_supported) return;
     _channel.setMethodCallHandler((call) async {
       if (call.method != 'stopTapped') return;
       DiagLog.line('FNCONTROL stop tapped on the lock-screen control');
@@ -40,7 +39,5 @@ class RecordingControl {
     }
   }
 
-  void dispose() {
-    if (_supported) _channel.setMethodCallHandler(null);
-  }
+  void dispose() => _channel.setMethodCallHandler(null);
 }

@@ -54,6 +54,42 @@ Directory exists. Its files live in
 Put a copy of `gemma-4-E2B-it.litertlm` and a copy of the clip (as `last-entry.wav`)
 there first. The Mac build never downloads the AI model.
 
+## iPhone smoke test (simulator on this Mac)
+
+`integration_test/iphone_smoke_test.dart` drives the app itself: splash, setup
+(welcome, name, microphone, "Download now"), New Note on the default list, Recording,
+Finish note, then Summary. Recording hears a copy of a saved clip through
+`FN_FEED_WAV`, not the mic. The test only reads that copy. It never opens your saved
+recordings.
+
+```bash
+SIM="fieldr step3 iPhone 17"
+APP=com.fieldnote.fieldNoteCapture
+xcrun simctl boot "$SIM"
+flutter build ios --simulator --debug
+xcrun simctl install "$SIM" build/ios/iphonesimulator/Runner.app
+xcrun simctl privacy "$SIM" grant microphone "$APP"
+FILES="$(xcrun simctl get_app_container "$SIM" "$APP" data)/Library/Application Support"
+mkdir -p "$FILES"
+cp "<a saved clip>.wav" "$FILES/smoke-clip.wav"
+flutter test integration_test/iphone_smoke_test.dart -d "$SIM" \
+  --dart-define=FN_FEED_WAV=smoke-clip.wav --no-uninstall
+```
+
+- `xcrun simctl boot` runs the simulator without a window. Run `open -a Simulator`
+  to watch it.
+- `cp` makes a copy. Use any 16 kHz mono WAV the app saved, such as a note's
+  `audio.wav` from the Mac test build's folder above. The copy goes in the app's files
+  folder on the simulator, named `smoke-clip.wav`.
+- The microphone is granted up front because the test can't tap the system prompt.
+- `--no-uninstall` is required. Without it `flutter test` uninstalls the app when the
+  test ends, which deletes every note, the clip copy and the AI model on that
+  simulator.
+- The first run downloads the speech model and Gemma 4 E2B, so the test allows up to
+  45 minutes for "Tap to start".
+- Setup shows only on the app's first launch on that simulator. Later runs start at
+  the tabs and run the rest of the test.
+
 ## Where things are
 
 ```

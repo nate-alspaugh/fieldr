@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../app_services.dart';
 import '../app_theme.dart';
 import '../design_tokens.dart';
+import '../diag_log.dart';
 import '../note_models.dart';
 import '../recording_control.dart';
 import '../recording_session.dart';
@@ -74,7 +75,7 @@ class _RecordingScreenState extends State<RecordingScreen> {
   }
 
   void _onLockScreenStop() {
-    if (mounted && _session!.isOpen) _finish();
+    if (mounted) _finish();
   }
 
   void _onChange() {
@@ -85,7 +86,7 @@ class _RecordingScreenState extends State<RecordingScreen> {
 
   Future<void> _confirmDiscard() async {
     final session = _session!;
-    if (session.phase == RecordingPhase.finishing) return;
+    if (!session.isOpen) return;
     final discard = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
@@ -109,20 +110,36 @@ class _RecordingScreenState extends State<RecordingScreen> {
         ],
       ),
     );
-    if (discard != true || !mounted) return;
+    if (discard != true || !mounted || !session.isOpen) return;
     await session.discard();
-    if (mounted) Navigator.of(context).pop();
+    if (mounted) _clearAbove().pop();
+  }
+
+  NavigatorState _clearAbove() {
+    final route = ModalRoute.of(context);
+    return Navigator.of(context)..popUntil((r) => r == route);
   }
 
   Future<void> _finish() async {
-    final noteId = await _session!.finish();
+    final session = _session!;
+    if (!session.isOpen) return;
+    String? problem;
+    try {
+      if (await session.finish() == null) problem = 'Nothing was recorded.';
+    } catch (e) {
+      DiagLog.line('FNNOTE finish failed: $e');
+      problem = session.savedNoteId == null
+          ? 'This note couldn’t be saved.'
+          : 'Saved the recording, but couldn’t finish the note.';
+    }
     if (!mounted) return;
+    if (problem != null) showToast(context, problem);
+    final noteId = session.savedNoteId;
     if (noteId == null) {
-      showToast(context, 'Nothing was recorded.');
-      Navigator.of(context).pop();
+      _clearAbove().pop();
       return;
     }
-    await Navigator.of(context).pushReplacement(
+    await _clearAbove().pushReplacement(
       fieldrRoute<void>((_) => SummaryScreen(noteId: noteId)),
     );
   }

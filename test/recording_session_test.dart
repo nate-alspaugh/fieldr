@@ -117,7 +117,7 @@ void main() {
 
   test('the audio is saved before the last check, so a failed check keeps it',
       () async {
-    final failing = _EndFails({'Contact': 'met with rick'});
+    final failing = EndFailsEngine({'Contact': 'met with rick'});
     final s = RecordingSession(
       speech: h.speech,
       engine: failing,
@@ -129,6 +129,7 @@ void main() {
     await expectLater(s.finish(), throwsStateError);
     final notes = await h.archive.notes();
     expect(notes, hasLength(1));
+    expect(s.savedNoteId, notes.single.id);
     expect(h.archive.fileOf(notes.single.id, EntryArchive.audioFile).existsSync(),
         isTrue);
   });
@@ -142,20 +143,51 @@ void main() {
     expect(await h.archive.notes(), isEmpty);
   });
 
-  test('no list still records and counts tasks only', () async {
+  test('no list checks once a sentence ends and counts the tasks it reads',
+      () async {
     final s = session(pulled: (_) => const [sampleCompany, sampleKaren, sampleMessage]);
     await s.start();
-    s.addPulled(const [sampleCompany, sampleKaren, sampleMessage]);
     expect(s.hasList, isFalse);
-    expect(s.taskCount, 1);
-    expect(s.companyName, 'Riverside Freight Lines');
-    expect(s.contactName, 'Karen Liu');
     h.speech.say('quick note about the tread gauge');
     expect(s.wordCount, 6);
+    h.speech.endSentence();
+    await waitFor(() => s.taskCount == 1);
+    expect(h.engine.asked.first, isEmpty);
+    expect(s.companyName, 'Riverside Freight Lines');
+    expect(s.contactName, 'Karen Liu');
     final id = await s.finish();
     final d = (await h.book.detail(id!))!;
     expect(d.topics, isEmpty);
     expect(d.listName, isNull);
+    expect(d.taskCount, 1);
+  });
+
+  test('no list still reads tasks from the last check at Finish', () async {
+    final s = session(pulled: (_) => const [sampleMessage]);
+    await s.start();
+    h.speech.say('call karen');
+    final id = await s.finish();
+    expect(h.engine.checks, 1);
+    expect((await h.book.detail(id!))!.taskCount, 1);
+  });
+
+  test('every topic covered still asks the engine and reads items', () async {
+    var reads = 0;
+    final s = session(
+      on: list,
+      pulled: (_) {
+        reads++;
+        return const [];
+      },
+    );
+    await s.start();
+    h.speech.say('met with rick and we talked payment plans until next wednesday');
+    await waitFor(() => s.coveredCount == 3);
+    final before = h.engine.checks;
+    h.speech.say('and then we walked the yard together');
+    await waitFor(() => h.engine.checks > before);
+    expect(reads, h.engine.checks);
+    await s.discard();
   });
 
   test('a person-scoped topic is asked only once that person is named',
@@ -301,11 +333,27 @@ void main() {
     expect(h.engine.taskAsks, hasLength(1));
     await s.discard();
   });
-}
 
-class _EndFails extends FakeEngine {
-  _EndFails(super.answers);
-
-  @override
-  Future<void> end() async => throw StateError('the last check failed');
+  test('a follow-up that covers a topic the rep unticked shows it covered',
+      () async {
+    final first = session(on: list);
+    await first.start();
+    h.speech.say('met with rick');
+    await waitFor(() => first.coveredCount == 1);
+    final id = (await first.finish())!;
+    await h.book.setTopicCovered(id, 0, false);
+    expect((await h.book.detail(id))!.topics.first.isCovered, isFalse);
+    final follow = RecordingSession(
+      speech: h.speech,
+      engine: h.engine,
+      book: h.book,
+      list: list,
+      followUp: FollowUpTarget(noteId: id, positions: {list.topics[0].id: 0}),
+    );
+    await follow.start();
+    h.speech.say('met with rick again today');
+    await waitFor(() => follow.coveredCount == 1);
+    await follow.finish();
+    expect((await h.book.detail(id))!.topics.first.isCovered, isTrue);
+  });
 }
