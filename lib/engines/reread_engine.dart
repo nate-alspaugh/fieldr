@@ -12,6 +12,8 @@ class RereadEngine implements CoverageEngine {
 
   int _checks = 0;
 
+  Future<void> _counting = Future<void>.value();
+
   static const String template = '''
 Below is a live speech-to-text recap of a customer visit, spoken by a field sales rep. It has no punctuation or capitals, and the last word may be cut off.
 
@@ -55,23 +57,20 @@ If none of these topics is covered, answer NONE.''';
   Future<CheckResult> check(String transcript, List<ChecklistItem> items) async {
     final asking = _asking(items);
     if (asking.isEmpty) return CheckResult.nothing;
+    await _counting;
     final sw = Stopwatch()..start();
     final prompt = promptFor(transcript, asking);
     final session = await _model.openSession(maxOutputTokens: 64);
     final setupMs = sw.elapsedMilliseconds;
     final Reply reply;
-    final int promptTokens;
-    final int tokenizeMs;
     try {
       reply = await JudgeModel.ask(session, prompt);
-      final tokenizing = Stopwatch()..start();
-      promptTokens = await session.sizeInTokens(prompt);
-      tokenizeMs = tokenizing.elapsedMilliseconds;
-    } finally {
+    } catch (_) {
       await session.close();
+      rethrow;
     }
     sw.stop();
-    _checks++;
+    final n = ++_checks;
     final claimed =
         Quotes.parseLines(reply.text, [for (final i in asking) i.label]);
     final hits = <TopicHit>[];
@@ -90,19 +89,31 @@ If none of these topics is covered, answer NONE.''';
         for (final hit in hits)
           if (Quotes.reachesEnd(hit.quote, transcript)) hit.label,
       ]);
-    DiagLog.line('FNCHECK engine=$name n=$_checks '
-        'total=${sw.elapsedMilliseconds}ms setup=${setupMs}ms '
-        'ttft=${reply.firstTokenMs}ms outTok=${reply.outTokens} '
-        'promptChars=${prompt.length} promptTok=$promptTokens '
-        'tokenizeMs=$tokenizeMs '
-        '${promptTokens == (prompt.length / 2).ceil() ? 'promptTokLooksEstimated ' : ''}'
-        'asked=${[for (final i in asking) i.label]} '
-        'hits=${[for (final h in hits) h.label]} open=${_open.toList()} '
-        '${rejected.isEmpty ? '' : 'rejected=$rejected '}'
-        'raw="${Quotes.clip(reply.text)}"');
+    final open = _open.toList();
+    _counting = Future(() async {
+      try {
+        final tokenizing = Stopwatch()..start();
+        final promptTokens = await session.sizeInTokens(prompt);
+        final tokenizeMs = tokenizing.elapsedMilliseconds;
+        DiagLog.line('FNCHECK engine=$name n=$n '
+            'total=${sw.elapsedMilliseconds}ms setup=${setupMs}ms '
+            'ttft=${reply.firstTokenMs}ms outTok=${reply.outTokens} '
+            'promptChars=${prompt.length} promptTok=$promptTokens '
+            'tokenizeMs=$tokenizeMs '
+            '${promptTokens == (prompt.length / 2).ceil() ? 'promptTokLooksEstimated ' : ''}'
+            'asked=${[for (final i in asking) i.label]} '
+            'hits=${[for (final h in hits) h.label]} open=$open '
+            '${rejected.isEmpty ? '' : 'rejected=$rejected '}'
+            'raw="${Quotes.clip(reply.text)}"');
+      } finally {
+        await session.close();
+      }
+    }).catchError((Object e) {
+      DiagLog.line('FNCHECK n=$n count failed: $e');
+    });
     return CheckResult(hits: hits, millis: sw.elapsedMilliseconds);
   }
 
   @override
-  Future<void> end() async {}
+  Future<void> end() => _counting;
 }
