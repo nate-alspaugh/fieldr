@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'brief_desk.dart';
+import 'calendar_sync.dart';
 import 'coverage_engine.dart';
 import 'model_readiness.dart';
 import 'note_book.dart';
@@ -8,6 +9,7 @@ import 'note_playback.dart';
 import 'note_writers.dart';
 import 'remember_writers.dart';
 import 'transcriber.dart';
+import 'whereabouts.dart';
 
 class AppServices {
   AppServices({
@@ -23,9 +25,13 @@ class AppServices {
     this.facts,
     this.tipWriter = const NoTipWriter(),
     BriefDesk? briefs,
+    this.whereabouts = const NoWhereabouts(),
+    CalendarSync? calendar,
     DateTime Function()? now,
-  }) : now = now ?? DateTime.now,
-       briefs = briefs ?? BriefDesk(book: book, now: now);
+  })  : now = now ?? DateTime.now,
+        briefs = briefs ?? BriefDesk(book: book, now: now),
+        calendar = calendar ??
+            CalendarSync(book: book, phone: const NoPhoneCalendar(), now: now);
 
   final NoteBook book;
   final ModelReadiness readiness;
@@ -39,6 +45,8 @@ class AppServices {
   final FactKeeper? facts;
   final TipWriter tipWriter;
   final BriefDesk briefs;
+  final Whereabouts whereabouts;
+  final CalendarSync calendar;
   final DateTime Function() now;
   final ValueNotifier<DateTime?> showDay = ValueNotifier(null);
   final ValueNotifier<bool> recording = ValueNotifier(false);

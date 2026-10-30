@@ -4,6 +4,12 @@
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Field Note listens to your spoken visit debrief on-device to check coverage and extract follow-ups.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>fieldr puts the visits you plan into the calendar you choose, and moves a visit when you move it there.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>fieldr puts the visits you plan into the calendar you choose, and moves a visit when you move it there.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>fieldr uses where you are to put today's visits nearest first and show how far each one is.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Field Note transcribes your spoken visit debrief on-device to tick your outline as you cover each point.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>

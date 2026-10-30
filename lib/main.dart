@@ -12,6 +12,7 @@ import 'app_paths.dart';
 import 'app_services.dart';
 import 'app_theme.dart';
 import 'brief_desk.dart';
+import 'calendar_sync.dart';
 import 'checklist_store.dart';
 import 'cloud_backup.dart';
 import 'dev_auto_notes.dart';
@@ -30,9 +31,12 @@ import 'note_playback.dart';
 import 'note_writers.dart';
 import 'people.dart';
 import 'remember_writers.dart';
+import 'phone_calendar.dart';
 import 'screens/app_root.dart';
 import 'sherpa_transcriber.dart';
 import 'transcriber.dart';
+import 'visit_calendar.dart';
+import 'whereabouts.dart';
 
 const bool _devScreen =
     Lab.enabled ||
@@ -130,6 +134,9 @@ Future<AppServices> _services() async {
     prepareModel: (progress) => model.ensureReady(onDownload: progress),
   );
   if (await book.downloadChoice() == DownloadChoice.now) readiness.start();
+  final calendar = CalendarSync(book: book, phone: const ChannelPhoneCalendar());
+  await _devCalendar(calendar);
+  calendar.watch();
   return AppServices(
     book: book,
     readiness: readiness,
@@ -142,7 +149,27 @@ Future<AppServices> _services() async {
     facts: FactKeeper(book: book, writer: GemmaFactWriter(model, judge)),
     tipWriter: GemmaTipWriter(model, judge),
     briefs: BriefDesk(book: book, notices: LocalBriefNotices()),
+    whereabouts: const PhoneWhereabouts(),
+    calendar: calendar,
   );
+}
+
+const String _devCalendarName = String.fromEnvironment('FN_CALENDAR');
+
+Future<void> _devCalendar(CalendarSync sync) async {
+  if (_devCalendarName.isEmpty || await sync.chosen() != null) return;
+  try {
+    final match = (await sync.phone.calendars())
+        .where((c) => c.name == _devCalendarName)
+        .firstOrNull;
+    DiagLog.line('FNCALSYNC dev calendar "$_devCalendarName" '
+        '${match == null ? 'not found' : 'id=${match.id}'}');
+    if (match != null) {
+      await sync.choose(ChosenCalendar(id: match.id, name: match.name));
+    }
+  } catch (e) {
+    DiagLog.line('FNCALSYNC dev calendar failed: $e');
+  }
 }
 
 Future<MicAccess> _askMic() async {
