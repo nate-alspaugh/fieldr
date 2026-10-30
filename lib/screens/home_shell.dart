@@ -4,6 +4,7 @@ import '../design_tokens.dart';
 import '../widgets/parts.dart';
 import 'entries_screen.dart';
 import 'new_note_screen.dart';
+import 'settings_screen.dart';
 
 enum HomeTab { today, record, directory, entries }
 
@@ -35,6 +36,7 @@ class _HomeShellState extends State<HomeShell> {
             body: 'Visits, calls and messages from your notes land on '
                 'the right day.',
             onRecord: () => _go(HomeTab.record),
+            trailing: const SettingsAvatar(),
           ),
           NewNoteScreen(onEditLists: () => _go(HomeTab.entries)),
           _LaterTab(
@@ -138,9 +140,11 @@ class _LaterTab extends StatelessWidget {
     required this.heading,
     required this.body,
     required this.onRecord,
+    this.trailing,
   });
 
   final String title;
+  final Widget? trailing;
   final IconData icon;
   final String heading;
   final String body;
@@ -153,7 +157,12 @@ class _LaterTab extends StatelessWidget {
       child: ListView(
         padding: EdgeInsets.fromLTRB(t.gutter, t.s32, t.gutter, 120),
         children: [
-          Text(title, style: t.display),
+          Row(
+            children: [
+              Expanded(child: Text(title, style: t.display)),
+              ?trailing,
+            ],
+          ),
           SizedBox(height: t.s24),
           EmptyState(
             icon: icon,

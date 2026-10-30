@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import 'backups.dart';
+import 'cloud_backup.dart';
 import 'coverage_engine.dart';
 import 'model_readiness.dart';
 import 'note_book.dart';
@@ -18,6 +20,8 @@ class AppServices {
     this.noteWriter = const NoNoteWriter(),
     required this.topicWriter,
     this.readPulled = noPulledItems,
+    this.files = const PlatformBackupFiles(),
+    this.cloud = const PhoneCloudBackup(),
     DateTime Function()? now,
   }) : now = now ?? DateTime.now;
 
@@ -30,7 +34,11 @@ class AppServices {
   final NoteWriter noteWriter;
   final TopicWriter topicWriter;
   final PulledReader readPulled;
+  final BackupFiles files;
+  final CloudSwitch cloud;
   final DateTime Function() now;
+
+  late final Backups backups = Backups(book, files);
 }
 
 enum MicAccess { granted, denied, blocked }
