@@ -5,7 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'package:field_note_capture/entry_archive.dart';
+import 'package:field_note_capture/note_book.dart';
+
+import 'package:field_note_capture/app_services.dart';
 import 'package:field_note_capture/note_models.dart';
 import 'package:field_note_capture/screens/brief_screens.dart';
 import 'package:field_note_capture/screens/visit_prep_screen.dart';
@@ -15,6 +20,8 @@ import 'support/fakes.dart';
 import 'support/step9_seed.dart';
 
 const String _out = String.fromEnvironment('FN_SHOTS');
+const String _prepDb = String.fromEnvironment('FN_PREP_DB');
+const int _prepTask = int.fromEnvironment('FN_PREP_TASK');
 
 Future<void> _fonts() async {
   final root = Platform.environment['FLUTTER_ROOT'] ?? '/opt/homebrew/share/flutter';
@@ -128,4 +135,49 @@ void main() {
     await shoot(tester, 'app-22-end-of-day', EndOfDayScreen(at: at), at,
         height: 1240);
   }, skip: _out.isEmpty);
+
+  testWidgets('08 Visit Prep from a Mac replay database copy', (tester) async {
+    final home = (await tester.runAsync(
+        () => Directory.systemTemp.createTemp('fieldr-prep-db-')))!;
+    addTearDown(() => home.deleteSync(recursive: true));
+    final copy = '${home.path}/replay.db';
+    File(_prepDb).copySync(copy);
+    final archive = (await tester.runAsync(() => EntryArchive.open(
+          factory: databaseFactoryFfiNoIsolate,
+          path: copy,
+          root: Directory('${home.path}/files')..createSync(),
+        )))!;
+    addTearDown(() => tester.runAsync(archive.close));
+    final book = NoteBook(archive);
+    final now = DateTime(2026, 10, 29, 22, 8);
+    tester.view.physicalSize = const Size(412 * 2.625, 1500 * 2.625);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.reset);
+    final services = servicesAt(h, now);
+    await tester.pumpWidget(RepaintBoundary(
+      key: key,
+      child: h.app(
+        VisitPrepScreen(taskId: _prepTask),
+        services: AppServices(
+          book: book,
+          readiness: services.readiness,
+          speech: services.speech,
+          engine: services.engine,
+          playback: services.playback,
+          askMic: services.askMic,
+          topicWriter: services.topicWriter,
+          now: () => now,
+        ),
+      ),
+    ));
+    await settle(tester, rounds: 40);
+    final boundary =
+        tester.renderObject<RenderRepaintBoundary>(find.byKey(key));
+    await tester.runAsync(() async {
+      final image = await boundary.toImage(pixelRatio: 2.625);
+      final png = await image.toByteData(format: ui.ImageByteFormat.png);
+      File('$_out/mac-replay-08-visit-prep.png')
+          .writeAsBytesSync(png!.buffer.asUint8List());
+    });
+  }, skip: _out.isEmpty || _prepDb.isEmpty);
 }
