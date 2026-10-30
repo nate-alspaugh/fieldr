@@ -33,6 +33,7 @@ Record shows "Getting ready… NN%" until they are in. After that, fully offline
 | `FN_LAB=true` | the dev screen, then feeds fixed transcripts to the engine |
 | `FN_MAC_REPLAYS=<n>` | the Mac replay run below |
 | `FN_FEED_WAV=<file>` | Record streams `<files>/<file>` (a copy of a saved clip) in place of the mic, for emulators whose mic hears nothing. Pause does nothing in this mode |
+| `FN_AUTO_NOTES=<a.wav,b.wav>` | skips setup, then records one note per listed clip copy in `<files>` on the default list through the real Recording and Summary screens, waits for the summary, and holds it `FN_AUTO_HOLD_SECONDS` (default 15). Quits after the last one on a Mac |
 
 ## Mac test build (dev only, never shipped)
 
@@ -64,9 +65,12 @@ lib/
 ├── app_services.dart           what every screen reads (store, speech, engine, player)
 ├── recording_session.dart      one note being recorded: checks, pause, calls, save
 ├── note_book.dart              lists, topics, note details, edits, undo log (database)
-├── note_book_schema.dart       the step 3 tables (database version 2)
+├── note_book_schema.dart       the step 3 tables
 ├── note_models.dart            lists, topics, pulled items, topic results, lines
-├── note_writers.dart           summary and title writer seam; topic-by-voice writer
+├── note_writers.dart           summary and title writer; topic-by-voice writer
+├── live_tasks.dart             tasks during a note: when to ask, Pulled so far, save
+├── judge_gate.dart             one AI turn at a time across checks and writers
+├── dev_auto_notes.dart         dev only: replays clip copies through the screens
 ├── note_playback.dart          plays a note's audio from any moment
 ├── transcript_edits.dart       a fixed line re-checks the topics and items it proved
 ├── topic_voice.dart            say a topic, get a name and meaning
@@ -116,7 +120,7 @@ Every recording is kept as its own note. Nothing is overwritten.
 
 - `<files>` is the app's external files folder on Android (reachable with
   `adb pull`) and Application Support on iOS and macOS.
-- The database (`fieldr.db`, in Application Support) lists the notes and each file's
+- The database (`fieldr.db`, in Application Support, version 3) lists the notes and each file's
   size and SHA-256. It never holds audio. It also holds tasks, which note each task
   was said in (with the exact words and when), and people.
 - On start, an old `last-entry.wav` (and `last-entry.json`) is **copied** into a note
