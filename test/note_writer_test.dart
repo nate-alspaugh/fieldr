@@ -93,8 +93,9 @@ TITLE: "Springsteen Trucking financing"
     expect(d.title, 'Rick at Springsteen');
     expect(d.bullets, ['Met with Rick.']);
     expect(d.summaryState, SummaryState.written);
-    expect(judge.prompts.single, contains('springsteen trucking'));
-    expect(judge.prompts.single, contains('TITLE:'));
+    expect(judge.prompts.first, contains('springsteen trucking'));
+    expect(judge.prompts.first, contains('TITLE:'));
+    expect(judge.prompts.last, contains('Which customer company'));
   });
 
   test(

@@ -26,7 +26,13 @@ class _Turn implements JudgeTurn {
   @override
   Future<Reply> ask(String prompt) async {
     judge.prompts.add(prompt);
-    return Reply(text: judge.answer, millis: 5, firstTokenMs: 1, outTokens: 20);
+    final asksCompany = prompt.contains('Which customer company');
+    return Reply(
+      text: asksCompany ? judge.company : judge.answer,
+      millis: 5,
+      firstTokenMs: 1,
+      outTokens: 20,
+    );
   }
 
   @override
@@ -34,9 +40,10 @@ class _Turn implements JudgeTurn {
 }
 
 class _Judge implements Judge {
-  _Judge(this.answer);
+  _Judge(this.answer, {this.company = 'COMPANY: NONE\nSAID: NONE'});
 
   final String answer;
+  final String company;
   final List<String> prompts = [];
 
   @override
@@ -360,10 +367,14 @@ void main() {
         name: 'Springsteen Trucking',
         createdAt: h.now,
       ));
-      final judge = _Judge('TITLE: Rick at Springsteen\nCOMPANY: B1\n- Met with Rick.');
+      final judge = _Judge(
+        'TITLE: Rick at Springsteen\n- Met with Rick.',
+        company: 'COMPANY: B1\nSAID: springsteen trucking',
+      );
       final id = await note();
       await GemmaNoteWriter(judge).write(h.book, id);
-      expect(judge.prompts.single, contains('B1 Springsteen Trucking'));
+      expect(judge.prompts.first, isNot(contains('B1 Springsteen')));
+      expect(judge.prompts.last, contains('B1 Springsteen Trucking'));
       expect(await h.archive.directory.notesOf(businessId: biz), [id]);
       final d = (await h.book.detail(id))!;
       expect(d.kind, NoteKind.visit);
@@ -373,7 +384,10 @@ void main() {
 
     test('a company not in the Directory is added as new, and Undo removes it',
         () async {
-      final judge = _Judge('TITLE: Rick visit\nCOMPANY: Vanessa Trucking\n- Met.');
+      final judge = _Judge(
+        'TITLE: Rick visit\n- Met.',
+        company: 'COMPANY: Vanessa Trucking\nSAID: over at springsteen trucking',
+      );
       final id = await note();
       await GemmaNoteWriter(judge).write(h.book, id);
       final added = (await h.archive.directory.businesses()).single;
@@ -415,7 +429,10 @@ void main() {
         book: h.book,
         list: null,
         directory: h.directory,
-        writer: GemmaNoteWriter(_Judge('TITLE: Billing\nCOMPANY: delta freight b1\n- Billing.')),
+        writer: GemmaNoteWriter(_Judge(
+          'TITLE: Billing\n- Billing.',
+          company: 'COMPANY: B1 Delta Freight\nSAID: karen',
+        )),
       );
       await s.start();
       h.speech.say('call karen back about billing');
@@ -438,15 +455,25 @@ void main() {
     });
 
     test('none adds nothing; a locked note never asks', () async {
-      final none = _Judge('TITLE: Quick note\nCOMPANY: none\n- Met.');
+      final none = _Judge('TITLE: Quick note\n- Met.');
       final id = await note();
       await GemmaNoteWriter(none).write(h.book, id);
       expect(await h.archive.directory.businesses(), isEmpty);
+
+      final unproved = _Judge(
+        'TITLE: Mileage\n- Filed.',
+        company: 'COMPANY: B1 Canyon Logistics\nSAID: canyon logistics',
+      );
+      await h.archive.directory.saveBusiness(Business(name: 'Canyon Logistics', createdAt: h.now));
+      final id3 = await note();
+      await GemmaNoteWriter(unproved).write(h.book, id3);
+      expect(await h.archive.directory.notesOf(businessId: 1), isEmpty);
 
       final locked = _Judge('- Met with Rick.');
       final id2 = await note();
       await GemmaNoteWriter(locked).write(h.book, id2, title: 'Springsteen Trucking');
       expect(locked.prompts.single, isNot(contains('COMPANY:')));
+      expect(locked.prompts.single, isNot(contains('Which customer company')));
     });
   });
 }
