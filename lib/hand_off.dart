@@ -1,16 +1,20 @@
 import 'package:flutter/foundation.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'diag_log.dart';
 import 'tasks.dart';
 
 typedef OpenUri = Future<bool> Function(Uri uri);
 
 Future<bool> openOutside(Uri uri) async {
+  var opened = false;
   try {
-    return await launchUrl(uri, mode: LaunchMode.externalApplication);
-  } on Exception {
-    return false;
+    opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+  } on Exception catch (e) {
+    DiagLog.line('FNHANDOFF failed: $e');
   }
+  DiagLog.line('FNHANDOFF opened=$opened uri=$uri');
+  return opened;
 }
 
 class HandOff {
