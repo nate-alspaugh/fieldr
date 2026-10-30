@@ -6,12 +6,14 @@ import 'package:field_note_capture/directory_rules.dart';
 import 'package:field_note_capture/note_models.dart';
 import 'package:field_note_capture/people.dart';
 import 'package:field_note_capture/phone_contacts.dart';
+import 'package:field_note_capture/remembered.dart';
 import 'package:field_note_capture/screens/client_screen.dart';
 import 'package:field_note_capture/screens/contact_screen.dart';
 import 'package:field_note_capture/screens/contact_sync.dart';
 import 'package:field_note_capture/screens/directory_screen.dart';
 import 'package:field_note_capture/screens/settings_screen.dart';
 import 'package:field_note_capture/screens/summary_screen.dart';
+import 'package:field_note_capture/screens/visit_prep_screen.dart';
 import 'package:field_note_capture/tasks.dart';
 import 'package:field_note_capture/widgets/parts.dart';
 
@@ -424,10 +426,9 @@ void main() {
       await show(tester, ClientScreen(businessId: biz));
       expect(find.text('Riverside Freight Lines'), findsOneWidget);
       expect(find.text('Trucking fleet · 1420 River Rd'), findsOneWidget);
-      for (final label in ['Record', 'Directions', 'Call']) {
+      for (final label in ['Prep', 'Record', 'Directions', 'Call']) {
         expect(find.text(label), findsOneWidget);
       }
-      expect(find.text('Prep'), findsNothing);
       expect(find.text('Next visit · 10:00 AM'), findsOneWidget);
       expect(find.textContaining('carried over'), findsNothing);
       expect(find.text('NOV'), findsOneWidget);
@@ -437,6 +438,82 @@ void main() {
       await scrollTo(tester, find.text('Shop manager · added today'));
       expect(find.text('1 note'), findsOneWidget);
       expect(find.text('Karen Liu'), findsOneWidget);
+      expect(find.text('Worth remembering'), findsNothing);
+    });
+
+    Future<void> remember(WidgetTester tester, String note, int biz, int karen) =>
+        tester.runAsync(() async {
+          final other = await h.archive.directory.savePerson(Person(
+            name: 'Dana Pruitt',
+            company: 'Cedar Ridge Rail',
+          ));
+          await h.archive.remembered.saveRun(
+            note,
+            FactRunOutcome.written,
+            [
+              Fact(
+                noteId: note,
+                personId: karen,
+                text: 'Prefers a text over a call',
+                quote: 'she would rather get a text',
+                createdAt: h.now,
+              ),
+              Fact(
+                noteId: note,
+                businessId: biz,
+                text: 'Shop is down a mechanic until December',
+                quote: 'down a mechanic until december',
+                createdAt: h.now,
+              ),
+              Fact(
+                noteId: note,
+                personId: other,
+                text: 'Moving to the Denver yard',
+                quote: 'moving to denver',
+                createdAt: h.now,
+              ),
+            ],
+            at: h.now,
+          );
+        });
+
+    testWidgets('12 Prep opens Visit Prep for the next visit', (tester) async {
+      final (biz, _, _) = await riverside(tester);
+      await show(tester, ClientScreen(businessId: biz));
+      await tester.tap(find.text('Prep'));
+      await settle(tester);
+      expect(find.byType(VisitPrepScreen), findsOneWidget);
+    });
+
+    testWidgets('12 worth remembering: facts about the business and its people, '
+        'each opening its note', (tester) async {
+      final (biz, karen, note) = await riverside(tester);
+      await remember(tester, note, biz, karen);
+      await show(tester, ClientScreen(businessId: biz));
+      await scrollTo(tester, find.text('Worth remembering'));
+      expect(find.text('From 1 note'), findsOneWidget);
+      expect(find.text('Prefers a text over a call'), findsOneWidget);
+      expect(find.text('Shop is down a mechanic until December'), findsOneWidget);
+      expect(find.text('Moving to the Denver yard'), findsNothing);
+      await tester.tap(find.text('Shop is down a mechanic until December'));
+      await settle(tester);
+      expect(find.byType(SummaryScreen), findsOneWidget);
+      expect(tester.widget<SummaryScreen>(find.byType(SummaryScreen)).noteId, note);
+    });
+
+    testWidgets('13 worth remembering: only facts about this person',
+        (tester) async {
+      final (biz, karen, note) = await riverside(tester);
+      await remember(tester, note, biz, karen);
+      await show(tester, ContactScreen(personId: karen));
+      await scrollTo(tester, find.text('Worth remembering'));
+      expect(find.text('From 1 note'), findsOneWidget);
+      expect(find.text('Prefers a text over a call'), findsOneWidget);
+      expect(find.text('Shop is down a mechanic until December'), findsNothing);
+      expect(find.text('Moving to the Denver yard'), findsNothing);
+      await tester.tap(find.text('Prefers a text over a call'));
+      await settle(tester);
+      expect(tester.widget<SummaryScreen>(find.byType(SummaryScreen)).noteId, note);
     });
 
     testWidgets('13 shows where they were heard, and saves to the phone in one tap',

@@ -9,6 +9,7 @@ import '../directory_book.dart';
 import '../note_models.dart';
 import '../people.dart';
 import '../recording_session.dart';
+import '../remembered.dart';
 import '../task_calendar.dart';
 import '../tasks.dart';
 import '../widgets/parts.dart';
@@ -20,6 +21,7 @@ import 'recording_screen.dart';
 import 'spot_sheet.dart';
 import 'summary_screen.dart';
 import 'task_page.dart';
+import 'worth_remembering.dart';
 
 class ClientScreen extends StatefulWidget {
   const ClientScreen({super.key, required this.businessId});
@@ -44,6 +46,8 @@ class _ClientScreenState extends State<ClientScreen> {
   DirectoryView? _view;
   List<PulledTask> _open = const [];
   List<NoteSummary> _notes = const [];
+  Map<String, NoteSummary> _allNotes = const {};
+  List<Fact> _facts = const [];
   bool _gone = false;
 
   @override
@@ -52,8 +56,10 @@ class _ClientScreenState extends State<ClientScreen> {
     final services = Services.of(context);
     if (_services == services) return;
     _services?.book.removeListener(_load);
+    _services?.facts?.removeListener(_load);
     _services = services;
     services.book.addListener(_load);
+    services.facts?.addListener(_load);
     _load();
     services.directory.locateRep();
   }
@@ -61,6 +67,7 @@ class _ClientScreenState extends State<ClientScreen> {
   @override
   void dispose() {
     _services?.book.removeListener(_load);
+    _services?.facts?.removeListener(_load);
     super.dispose();
   }
 
@@ -89,16 +96,23 @@ class _ClientScreenState extends State<ClientScreen> {
     final noteIds = (await directory.store.notesOf(
       businessId: business.id,
     )).toSet();
+    final all = await services.book.summaries();
     final notes = [
-      for (final n in await services.book.summaries())
+      for (final n in all)
         if (noteIds.contains(n.id)) n,
     ];
+    final facts = await services.book.archive.remembered.aboutAny(
+      people: [for (final id in people) ?id],
+      businesses: [business.id!],
+    );
     if (!mounted) return;
     setState(() {
       _business = business;
       _view = view;
       _open = [...open, ...upcoming]..sort((a, b) => a.day.compareTo(b.day));
       _notes = notes;
+      _allNotes = {for (final n in all) n.id: n};
+      _facts = facts;
     });
   }
 
@@ -293,9 +307,17 @@ class _ClientScreenState extends State<ClientScreen> {
               children: [
                 Expanded(
                   child: ActionTile(
+                    icon: Icons.assignment_outlined,
+                    label: 'Prep',
+                    dark: true,
+                    onTap: nextVisit == null ? null : () => _openTask(nextVisit),
+                  ),
+                ),
+                SizedBox(width: t.s8),
+                Expanded(
+                  child: ActionTile(
                     icon: Icons.mic_none,
                     label: 'Record',
-                    dark: true,
                     onTap: _record,
                   ),
                 ),
@@ -348,6 +370,14 @@ class _ClientScreenState extends State<ClientScreen> {
               ),
             for (final (i, note) in _notes.indexed)
               _noteRow(t, note, last: i == _notes.length - 1),
+            if (_facts.isNotEmpty) ...[
+              SizedBox(height: t.s24),
+              WorthRemembering(
+                facts: _facts,
+                notes: _allNotes,
+                onOpenNote: _openNote,
+              ),
+            ],
             SizedBox(height: t.s24),
             SectionHeader(title: 'People', trailing: '${people.length}'),
             for (final p in people) _personRow(t, p),
@@ -441,7 +471,11 @@ class _ClientScreenState extends State<ClientScreen> {
 
   void _openTask(PulledTask task) => Navigator.of(
     context,
-  ).push(fieldrRoute<void>((_) => TaskPage(taskId: task.id!)));
+  ).push(fieldrRoute<void>((_) => taskPageFor(task)));
+
+  void _openNote(String noteId) => Navigator.of(
+    context,
+  ).push(fieldrRoute<void>((_) => SummaryScreen(noteId: noteId)));
 
   Widget _taskRow(Tokens t, PulledTask task, {required bool last}) {
     final overdue = task.day.isBefore(dayOf(_services!.now()));
@@ -493,9 +527,7 @@ class _ClientScreenState extends State<ClientScreen> {
   }
 
   Widget _noteRow(Tokens t, NoteSummary note, {required bool last}) => Tap(
-    onTap: () => Navigator.of(
-      context,
-    ).push(fieldrRoute<void>((_) => SummaryScreen(noteId: note.id))),
+    onTap: () => _openNote(note.id),
     label: note.title,
     child: Container(
       padding: EdgeInsets.symmetric(vertical: t.s12),

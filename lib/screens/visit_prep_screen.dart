@@ -376,10 +376,12 @@ class _VisitPrepScreenState extends State<VisitPrepScreen> {
                           color: t.ink,
                         ),
                         SizedBox(width: t.s8),
-                        Text(
-                          '${playing ? 'Pause' : 'Play'} notes · '
-                          '${lengthText(last.durationMs)}',
-                          style: t.bodyStrong,
+                        Flexible(
+                          child: Text(
+                            '${playing ? 'Pause' : 'Play'} notes · '
+                            '${lengthText(last.durationMs)}',
+                            style: t.bodyStrong,
+                          ),
                         ),
                       ],
                     ),

@@ -8,11 +8,13 @@ import '../hand_off.dart';
 import '../entry_archive.dart';
 import '../note_models.dart';
 import '../people.dart';
+import '../remembered.dart';
 import '../widgets/parts.dart';
 import '../your_day.dart';
 import 'client_screen.dart';
 import 'person_form.dart';
 import 'summary_screen.dart';
+import 'worth_remembering.dart';
 
 class ContactScreen extends StatefulWidget {
   const ContactScreen({super.key, required this.personId});
@@ -31,6 +33,8 @@ class _ContactScreenState extends State<ContactScreen> {
   Business? _business;
   NoteSummary? _heardIn;
   List<NoteSummary> _notes = const [];
+  Map<String, NoteSummary> _allNotes = const {};
+  List<Fact> _facts = const [];
   bool _saving = false;
 
   @override
@@ -39,14 +43,17 @@ class _ContactScreenState extends State<ContactScreen> {
     final services = Services.of(context);
     if (_services == services) return;
     _services?.book.removeListener(_load);
+    _services?.facts?.removeListener(_load);
     _services = services;
     services.book.addListener(_load);
+    services.facts?.addListener(_load);
     _load();
   }
 
   @override
   void dispose() {
     _services?.book.removeListener(_load);
+    _services?.facts?.removeListener(_load);
     super.dispose();
   }
 
@@ -59,6 +66,7 @@ class _ContactScreenState extends State<ContactScreen> {
         person.businessId == null ? null : await store.business(person.businessId!);
     final ids = (await store.notesOf(personId: person.id)).toSet();
     final all = await services.book.summaries();
+    final facts = await services.book.archive.remembered.about(personId: person.id);
     if (!mounted) return;
     setState(() {
       _person = person;
@@ -68,6 +76,8 @@ class _ContactScreenState extends State<ContactScreen> {
           if (ids.contains(n.id)) n,
       ];
       _heardIn = all.where((n) => n.id == person.heard?.noteId).firstOrNull;
+      _allNotes = {for (final n in all) n.id: n};
+      _facts = facts;
     });
   }
 
@@ -83,6 +93,10 @@ class _ContactScreenState extends State<ContactScreen> {
           : 'Contacts are off for fieldr. Turn them on in your phone’s settings.',
     );
   }
+
+  void _openNote(String noteId) => Navigator.of(context).push(
+        fieldrRoute<void>((_) => SummaryScreen(noteId: noteId)),
+      );
 
   void _play() {
     final heard = _person!.heard!;
@@ -230,6 +244,14 @@ class _ContactScreenState extends State<ContactScreen> {
                   Text('In your phone’s contacts', style: t.caption),
                 ],
               ),
+            if (_facts.isNotEmpty) ...[
+              SizedBox(height: t.s24),
+              WorthRemembering(
+                facts: _facts,
+                notes: _allNotes,
+                onOpenNote: _openNote,
+              ),
+            ],
             if (_notes.isNotEmpty) ...[
               SizedBox(height: t.s24),
               SectionHeader(
@@ -238,9 +260,7 @@ class _ContactScreenState extends State<ContactScreen> {
               ),
               for (final n in _notes)
                 Tap(
-                  onTap: () => Navigator.of(context).push(
-                    fieldrRoute<void>((_) => SummaryScreen(noteId: n.id)),
-                  ),
+                  onTap: () => _openNote(n.id),
                   label: n.title,
                   child: Container(
                     padding: EdgeInsets.symmetric(vertical: t.s12),
