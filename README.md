@@ -93,4 +93,9 @@ note. Follow-up extraction and search are not built yet.
 ## Licence
 
 Not yet chosen — the repo has no LICENSE file, which means all rights reserved until
-one is added. The on-device models are Apache 2.0.
+one is added.
+
+- [Gemma 4 E2B](https://huggingface.co/google/gemma-4-E2B-it) is Apache 2.0.
+- The speech model is downloaded from the
+  `csukuangfj/sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-480ms-int8`
+  repo, which states no licence. Its licence must be confirmed before any release.
