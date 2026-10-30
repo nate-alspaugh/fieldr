@@ -1,4 +1,5 @@
 import 'coverage_checklist.dart';
+import 'tasks.dart';
 
 class TopicHit {
   const TopicHit({required this.label, required this.quote});
@@ -8,12 +9,17 @@ class TopicHit {
 }
 
 class CheckResult {
-  const CheckResult({required this.hits, required this.millis});
+  const CheckResult({
+    required this.hits,
+    required this.millis,
+    this.tasks = TaskReply.none,
+  });
 
   static const CheckResult nothing = CheckResult(hits: [], millis: 0);
 
   final List<TopicHit> hits;
   final int millis;
+  final TaskReply tasks;
 }
 
 enum Change { checked, requoted, snapped }
@@ -65,7 +71,11 @@ abstract class CoverageEngine {
 
   Future<void> begin(List<ChecklistItem> items);
 
-  Future<CheckResult> check(String transcript, List<ChecklistItem> items);
+  Future<CheckResult> check(
+    String transcript,
+    List<ChecklistItem> items, {
+    TaskAsk? tasks,
+  });
 
   Future<void> end();
 }

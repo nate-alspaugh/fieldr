@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
@@ -6,11 +9,13 @@ import 'design_tokens.dart';
 import 'diag_log.dart';
 import 'entry_archive.dart';
 import 'entry_screen.dart';
+import 'people.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await DiagLog.init();
   await _importLastEntry();
+  await _seedDevDirectory();
   await FlutterEdgeAi.initialize(
     inferenceEngines: const [LiteRtLmEngine()],
   );
@@ -24,6 +29,22 @@ Future<void> _importLastEntry() async {
     DiagLog.line('FNIMPORT ${result.outcome.name} note=${result.noteId}');
   } catch (e) {
     DiagLog.line('FNIMPORT failed: $e');
+  }
+}
+
+Future<void> _seedDevDirectory() async {
+  try {
+    final archive = await EntryArchive.forApp();
+    final file = File('${archive.root.path}/dev-directory.json');
+    if (!file.existsSync()) return;
+    final people = [
+      for (final json in jsonDecode(file.readAsStringSync()) as List)
+        Person.fromJson(json as Map<String, dynamic>),
+    ];
+    final added = await archive.tasks.seedPeople(people);
+    DiagLog.line('FNPEOPLE dev seed added=$added of ${people.length}');
+  } catch (e) {
+    DiagLog.line('FNPEOPLE dev seed failed: $e');
   }
 }
 
