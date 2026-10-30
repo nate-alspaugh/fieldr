@@ -205,7 +205,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   children: [
                     _Row(
                       key: const Key('settings-backup'),
-                      icon: Icons.move_to_inbox_outlined,
+                      icon: Icons.save_alt,
                       title: 'Back up to Files',
                       body: '${sizeText(bytes)} · '
                           '${lastBackupText(_lastBackup, s.now())}',

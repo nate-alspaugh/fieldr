@@ -114,7 +114,7 @@ class _EntriesScreenState extends State<EntriesScreen> {
                           ),
                           RoundIconButton(
                             key: const Key('entries-backup-icon'),
-                            icon: Icons.move_to_inbox_outlined,
+                            icon: Icons.save_alt,
                             label: 'Back up',
                             size: 52,
                             iconSize: 24,
@@ -305,7 +305,7 @@ class _BackupCard extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Icon(Icons.move_to_inbox_outlined, color: t.ink, size: 24),
+            Icon(Icons.save_alt, color: t.ink, size: 24),
             SizedBox(width: t.s16),
             Expanded(
               child: Column(
