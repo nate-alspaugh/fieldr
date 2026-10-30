@@ -90,6 +90,7 @@ class RecordingSession extends ChangeNotifier {
   String _checked = '';
   int _checks = 0;
   String? _matched;
+  String? _savedNoteId;
 
   RecordingPhase get phase => _phase;
   bool get hasList => list != null;
@@ -98,6 +99,7 @@ class RecordingSession extends ChangeNotifier {
   bool get isOpen => _phase == RecordingPhase.listening || isPaused;
   Duration get elapsed => _elapsed.elapsed;
   String? get matchedTopic => _matched;
+  String? get savedNoteId => _savedNoteId;
 
   String get transcript => speech.transcript.value.trim();
 
@@ -283,6 +285,7 @@ class RecordingSession extends ChangeNotifier {
         sentences: List.of(_sentences),
         words: speech.words,
       );
+      _savedNoteId = target.noteId;
       await _finalCheck();
       return _recordFollowUp(target, audio);
     }
@@ -291,6 +294,7 @@ class RecordingSession extends ChangeNotifier {
       sentences: List.of(_sentences),
       words: speech.words,
     );
+    _savedNoteId = noteId;
     await _finalCheck();
     final tasks = await _saveTasks(noteId);
     final asked = visibleTopics;
@@ -351,9 +355,12 @@ class RecordingSession extends ChangeNotifier {
     _tasks.logFinal();
   }
 
-  Future<List<PulledItem>> _saveTasks(String noteId) async {
+  Future<List<PulledItem>> _saveTasks(
+    String noteId, {
+    bool append = false,
+  }) async {
     try {
-      return await _tasks.save(book.archive.tasks, noteId);
+      return await _tasks.save(book.archive.tasks, noteId, append: append);
     } catch (e) {
       DiagLog.line('FNTASK save failed note=$noteId: $e');
       return [for (final task in _tasks.tasks) LiveTasks.itemOf(task)];
@@ -370,9 +377,10 @@ class RecordingSession extends ChangeNotifier {
         covered: true,
         quote: t.quote,
       );
+      await book.setTopicCovered(target.noteId, position, null);
     }
     await book.appendTranscript(target.noteId, transcript);
-    final tasks = await _saveTasks(target.noteId);
+    final tasks = await _saveTasks(target.noteId, append: true);
     final have = {
       for (final item
           in (await book.detail(target.noteId))?.pulled ?? const <PulledItem>[])
@@ -405,6 +413,7 @@ class RecordingSession extends ChangeNotifier {
     if (_phase == RecordingPhase.done || _phase == RecordingPhase.discarded) {
       return;
     }
+    _phase = RecordingPhase.discarded;
     _stopTimers();
     _elapsed.stop();
     _watching = false;
@@ -412,7 +421,6 @@ class RecordingSession extends ChangeNotifier {
     await control?.hide();
     await engine.end();
     _detach();
-    _phase = RecordingPhase.discarded;
     notifyListeners();
     DiagLog.line(
       '=== NOTE DISCARDED after ${_elapsed.elapsedMilliseconds}ms ===',
@@ -436,7 +444,10 @@ class RecordingSession extends ChangeNotifier {
 
   void _onSentence(String sentence, double atSec) {
     _sentences.add(Spoken(atSec: atSec, text: sentence));
-    _tasks.sentenceEnded(_elapsed.elapsedMilliseconds);
+    _tasks.sentenceEnded(
+      _elapsed.elapsedMilliseconds,
+      committedChars: speech.committedText.length,
+    );
   }
 
   Future<void> _tick({bool force = false}) async {
@@ -455,7 +466,12 @@ class RecordingSession extends ChangeNotifier {
     _checked = full;
     final sentences = _tasks.sentences;
     try {
-      final result = await engine.check(full, asked, tasks: ask);
+      final result = await engine.check(
+        full,
+        asked,
+        tasks: ask,
+        sentenceEnds: _tasks.sentenceEnds,
+      );
       _checks++;
       final landedAt = _elapsed.elapsedMilliseconds;
       final checklist = CoverageChecklist(

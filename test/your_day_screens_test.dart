@@ -97,7 +97,11 @@ void main() {
       ],
     );
     await h.archive.tasks.saveNote(notes.first, [t]);
-    t.sources[0] = t.sources[0].inNote(notes.first);
+    t.sources[0] = TaskSource(
+      noteId: notes.first,
+      quote: t.sources[0].quote,
+      saidAtMs: t.sources[0].saidAtMs,
+    );
     for (final n in notes.skip(1)) {
       t.sources.add(
         const TaskSource(quote: 'the retread pricing', saidAtMs: 3000),

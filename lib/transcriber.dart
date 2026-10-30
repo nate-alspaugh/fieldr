@@ -23,7 +23,7 @@ abstract class Transcriber {
 
   double get audioSeconds;
 
-  int? spokenAtMs(String quote);
+  int? spokenAtMs(String quote, {bool latest = false});
 
   List<SpokenWord> get words;
 

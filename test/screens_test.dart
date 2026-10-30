@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:field_note_capture/app_services.dart';
@@ -250,6 +251,72 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(RecordingScreen), findsNothing);
       expect(await tester.runAsync(h.archive.notes), isEmpty);
+    });
+
+    Future<void> openRecording(WidgetTester tester, TalkingPointList? list) async {
+      await show(tester, Builder(
+        builder: (context) => TextButton(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => RecordingScreen(list: list)),
+          ),
+          child: const Text('open'),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await settle(tester);
+    }
+
+    testWidgets('a second Finish tap in the same frame still opens the Summary', (tester) async {
+      final list = await tester.runAsync(listOf);
+      await openRecording(tester, list);
+      h.speech.say('met with rick over at springsteen trucking');
+      await tester.tap(find.bySemanticsLabel('Finish note'));
+      await tester.tap(find.bySemanticsLabel('Finish note'));
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Nothing was recorded.'), findsNothing);
+      expect(find.byType(SummaryScreen), findsOneWidget);
+      expect(await tester.runAsync(h.archive.notes), hasLength(1));
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Stop on the lock screen while the discard dialog is open opens the Summary', (tester) async {
+      final list = await tester.runAsync(listOf);
+      await openRecording(tester, list);
+      h.speech.say('met with rick over at springsteen trucking');
+      await tester.tap(find.bySemanticsLabel('Discard').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Discard this note?'), findsOneWidget);
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'fieldr/recording_control',
+        const StandardMethodCodec().encodeMethodCall(const MethodCall('stopTapped')),
+        null,
+      );
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Discard this note?'), findsNothing);
+      expect(find.byType(SummaryScreen), findsOneWidget);
+      expect(find.byType(RecordingScreen, skipOffstage: false), findsNothing);
+      expect(await tester.runAsync(h.archive.notes), hasLength(1));
+      await tester.tap(find.bySemanticsLabel('Back').first);
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('open'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a failed last check still opens the saved note', (tester) async {
+      h.engine = EndFailsEngine();
+      final list = await tester.runAsync(listOf);
+      await openRecording(tester, list);
+      h.speech.say('met with rick over at springsteen trucking');
+      await tester.tap(find.bySemanticsLabel('Finish note'));
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Saved the recording, but couldn’t finish the note.'), findsOneWidget);
+      expect(find.byType(RecordingScreen), findsNothing);
+      expect(find.byType(SummaryScreen), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('No list header: timer, words, tasks, company, contact', (tester) async {

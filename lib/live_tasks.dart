@@ -14,6 +14,7 @@ class LiveTasks {
 
   final PulledSoFar _pulled = PulledSoFar();
   final List<int> _sentenceEndMs = [];
+  final List<int> _sentenceEnds = [];
   List<PulledTask> _book = const [];
   List<Person> _directory = const [];
   List<String> _recentPeople = const [];
@@ -25,6 +26,8 @@ class LiveTasks {
   List<PulledTask> get tasks => _pulled.tasks;
 
   int get sentences => _sentenceEndMs.length;
+
+  List<int> get sentenceEnds => List.of(_sentenceEnds);
 
   Future<void> begin(TaskStore store, {required DateTime noteDay}) async {
     _calendar = TaskCalendar(noteDay);
@@ -46,7 +49,10 @@ class LiveTasks {
     );
   }
 
-  void sentenceEnded(int atMs) => _sentenceEndMs.add(atMs);
+  void sentenceEnded(int atMs, {required int committedChars}) {
+    _sentenceEndMs.add(atMs);
+    _sentenceEnds.add(committedChars);
+  }
 
   TaskAsk? ask(String committed) {
     if (sentences <= _taskedSentences) return null;
@@ -86,14 +92,14 @@ class LiveTasks {
     required int sentences,
     required int committedChars,
     required int landedAt,
-    required int? Function(String quote) spokenAtMs,
+    required int? Function(String quote, {bool latest}) spokenAtMs,
     required DateTime now,
   }) {
     _taskedSentences = sentences;
     _taskedChars = committedChars;
     final endedAt = _sentenceEndMs[sentences - 1];
     String timing(String quote) {
-      final said = spokenAtMs(quote);
+      final said = spokenAtMs(quote, latest: true);
       return 'sentenceEndAt=${endedAt}ms shownAt=${landedAt}ms '
           'afterSentence=${landedAt - endedAt}ms'
           '${said == null ? '' : ' saidAt=${said}ms afterSpeech=${landedAt - said}ms'}';
@@ -107,7 +113,7 @@ class LiveTasks {
         ask: ask,
         ref: 'T${_nextRef++}',
         quote: line.quote,
-        saidAtMs: spokenAtMs(line.quote),
+        saidAtMs: spokenAtMs(line.quote, latest: true),
         now: now,
       );
       _pulled.add(task);
@@ -128,7 +134,10 @@ class LiveTasks {
       }
       _pulled.merged(
         task,
-        TaskSource(quote: same.quote, saidAtMs: spokenAtMs(same.quote)),
+        TaskSource(
+          quote: same.quote,
+          saidAtMs: spokenAtMs(same.quote, latest: true),
+        ),
       );
       DiagLog.line(
         'FNTASK same ${task.ref} id=${task.id} '
@@ -147,9 +156,17 @@ class LiveTasks {
     }
   }
 
-  Future<List<PulledItem>> save(TaskStore store, String noteId) async {
+  Future<List<PulledItem>> save(
+    TaskStore store,
+    String noteId, {
+    bool append = false,
+  }) async {
     if (_pulled.count == 0) return const [];
-    await store.saveNote(noteId, _pulled.tasks);
+    if (append) {
+      await store.appendToNote(noteId, _pulled.tasks);
+    } else {
+      await store.saveNote(noteId, _pulled.tasks);
+    }
     for (final task in _pulled.tasks) {
       DiagLog.line(
         'FNTASKSAVED ${task.ref} id=${task.id} '

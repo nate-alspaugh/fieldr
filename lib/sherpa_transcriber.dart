@@ -63,7 +63,8 @@ class SherpaTranscriber implements Transcriber {
   double get audioSeconds => _take.length / 2 / ModelConfig.sampleRate;
 
   @override
-  int? spokenAtMs(String quote) => _timeline.lastWordSpokenAtMs(quote);
+  int? spokenAtMs(String quote, {bool latest = false}) =>
+      _timeline.lastWordSpokenAtMs(quote, latest: latest);
 
   @override
   List<SpokenWord> get words => _timeline.words;

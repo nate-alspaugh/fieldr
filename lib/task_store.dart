@@ -16,6 +16,10 @@ class TaskStore {
 
   final Database _db;
 
+  static const String _onlyFrom =
+      'SELECT task_id FROM task_sources WHERE note_id = ? '
+      'EXCEPT SELECT task_id FROM task_sources WHERE note_id != ?';
+
   static Future<void> createTables(DatabaseExecutor db) async {
     await db.execute('CREATE TABLE people ('
         'id INTEGER PRIMARY KEY AUTOINCREMENT, '
@@ -106,15 +110,18 @@ class TaskStore {
   Future<List<PulledTask>> openTasks({
     required DateTime today,
     required DateTime now,
+    String? exceptNote,
     int limit = 16,
   }) async {
     final startOfToday = DateTime(today.year, today.month, today.day);
     final rows = await _db.query(
       'tasks',
-      where: "status = 'open' AND (day = ? OR created_at >= ?)",
+      where: "status = 'open' AND (day = ? OR created_at >= ?)"
+          '${exceptNote == null ? '' : ' AND id NOT IN ($_onlyFrom)'}',
       whereArgs: [
         TaskCalendar.iso(today),
         startOfToday.millisecondsSinceEpoch,
+        if (exceptNote != null) ...[exceptNote, exceptNote],
       ],
       orderBy: 'created_at DESC, id DESC',
       limit: limit,
@@ -196,7 +203,7 @@ class TaskStore {
   Future<int> add(PulledTask task) async =>
       task.id = await _db.insert('tasks', _row(task));
 
-  Map<String, Object?> _row(PulledTask task) => {
+  static Map<String, Object?> _row(PulledTask task) => {
         'kind': task.kind.name,
         'check_on_it': task.checkOnIt ? 1 : 0,
         'person': task.person,
@@ -265,23 +272,44 @@ class TaskStore {
 
   Future<void> saveNote(String noteId, List<PulledTask> pulled) async {
     await _db.transaction((txn) async {
-      for (final task in pulled) {
-        final id = task.id ??= await txn.insert('tasks', _row(task));
-        for (final source in task.sources) {
-          if (source.noteId != null && source.noteId != noteId) continue;
-          await txn.insert(
-            'task_sources',
-            {
-              'task_id': id,
-              'note_id': noteId,
-              'quote': source.quote,
-              'said_at_ms': source.saidAtMs,
-            },
-            conflictAlgorithm: ConflictAlgorithm.ignore,
-          );
-        }
+      final kept = {for (final task in pulled) task.id};
+      final stale = [
+        for (final row in await txn.rawQuery(_onlyFrom, [noteId, noteId]))
+          if (!kept.contains(row['task_id'])) row['task_id']! as int,
+      ];
+      await txn.delete('task_sources',
+          where: 'note_id = ?', whereArgs: [noteId]);
+      for (final id in stale) {
+        await txn.delete('tasks', where: 'id = ?', whereArgs: [id]);
       }
+      await _insert(txn, noteId, pulled);
     });
+  }
+
+  Future<void> appendToNote(String noteId, List<PulledTask> pulled) =>
+      _db.transaction((txn) => _insert(txn, noteId, pulled));
+
+  static Future<void> _insert(
+    Transaction txn,
+    String noteId,
+    List<PulledTask> pulled,
+  ) async {
+    for (final task in pulled) {
+      final id = task.id ??= await txn.insert('tasks', _row(task));
+      for (final source in task.sources) {
+        if (source.noteId != null) continue;
+        await txn.insert(
+          'task_sources',
+          {
+            'task_id': id,
+            'note_id': noteId,
+            'quote': source.quote,
+            'said_at_ms': source.saidAtMs,
+          },
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
+    }
   }
 
   static Future<void> setStatus(

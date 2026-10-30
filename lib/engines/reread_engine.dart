@@ -12,6 +12,19 @@ class RunningSummary {
   final int upTo;
 }
 
+class _Vote {
+  const _Vote(this.label, this.start, this.end, this.sentence, this.yes);
+
+  final String label;
+  final int start;
+  final int end;
+  final int sentence;
+  final bool yes;
+
+  bool overlaps(_Vote other) =>
+      other.label == label && other.start < end && start < other.end;
+}
+
 class RereadEngine implements CoverageEngine {
   RereadEngine(this._judge, {this.windowTokens = ModelConfig.llmMaxTokens});
 
@@ -19,16 +32,18 @@ class RereadEngine implements CoverageEngine {
   final int windowTokens;
 
   static const double switchAt = 0.8;
+  static const double measureFrom = 0.7;
   static const int keepNewestChars = 300;
   static const int refoldAboveChars = 900;
   static const int topicReplyTokens = 64;
   static const int minReplyTokens = 64;
+  static const int replyMarginTokens = 16;
   static const int taskReplyTokens = 256;
   static const int confirmReplyTokens = 8;
   static const int summaryReplyTokens = 120;
 
   final Set<String> _open = {};
-  final Set<String> _refused = {};
+  final Map<String, _Vote> _votes = {};
   RunningSummary? _summary;
 
   int _checks = 0;
@@ -159,7 +174,7 @@ Write a short summary of it in under 80 words. Keep every name, company, product
   Future<void> begin(List<ChecklistItem> items) async {
     _checks = 0;
     _open.clear();
-    _refused.clear();
+    _votes.clear();
     _summary = null;
   }
 
@@ -208,6 +223,7 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     String transcript,
     List<ChecklistItem> items, {
     TaskAsk? tasks,
+    List<int> sentenceEnds = const [],
   }) async {
     final asking = _asking(items);
     if (asking.isEmpty && tasks == null) return CheckResult.nothing;
@@ -215,26 +231,30 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     final sw = Stopwatch()..start();
     final maxOut = tasks == null ? topicReplyTokens : taskReplyTokens;
     var prompt = promptFor(transcript, asking, tasks);
-    var sized = _sized(prompt);
+    var size = await _size(prompt, maxOut);
     var summarizedMs = 0;
     var usedSummary = false;
-    if (sized + maxOut > switchAt * windowTokens) {
+    if (size.tokens + maxOut > switchAt * windowTokens) {
       final from = _summary?.upTo ?? 0;
       if (transcript.length - from > refoldAboveChars ||
           (_summary == null && transcript.length > keepNewestChars)) {
         final summarizing = Stopwatch()..start();
-        await _summarize(transcript, sized);
+        await _summarize(transcript, size.tokens);
         summarizedMs = summarizing.elapsedMilliseconds;
       }
       usedSummary = _summary != null;
-      prompt = promptFor(transcript, asking, tasks, _summary);
-      sized = _sized(prompt);
+      if (usedSummary) {
+        prompt = promptFor(transcript, asking, tasks, _summary);
+        size = await _size(prompt, maxOut);
+      }
     }
-    final replyCap = sized + maxOut <= windowTokens
+    final sized = size.tokens;
+    final room = windowTokens - replyMarginTokens - sized;
+    final replyCap = maxOut <= room
         ? maxOut
-        : windowTokens - sized < minReplyTokens
+        : room < minReplyTokens
             ? minReplyTokens
-            : windowTokens - sized;
+            : room;
     final turn = await _judge.open(maxOutputTokens: replyCap);
     final setupMs = sw.elapsedMilliseconds;
     final Reply reply;
@@ -265,7 +285,8 @@ Write a short summary of it in under 80 words. Keep every name, company, product
       final item = asking.firstWhere((i) => i.label == hit.label);
       if (item.evidence != exact) {
         final confirming = Stopwatch()..start();
-        final ok = await _confirms(item, exact, items);
+        final ok = await _confirms(
+            item, exact, transcript.indexOf(exact), sentenceEnds, items);
         confirmMs += confirming.elapsedMilliseconds;
         if (!ok) {
           refused.add('${hit.label}<-"${Quotes.clip(exact)}"');
@@ -302,7 +323,11 @@ Write a short summary of it in under 80 words. Keep every name, company, product
         'taskLines=${taskReply.lines.length} same=${taskReply.same.length} '
         '${taskReply.rejected.isEmpty ? '' : 'taskRejected=${taskReply.rejected} '}'
         'raw="${Quotes.clip(reply.text)}"';
-    _counting = Future(() => _count(n, prompt, head, tail));
+    if (size.measured) {
+      DiagLog.line('${head}promptTok=$sized measuredBeforeAsk $tail');
+    } else {
+      _counting = Future(() => _count(n, prompt, head, tail));
+    }
     return CheckResult(
       hits: hits,
       millis: sw.elapsedMilliseconds,
@@ -310,22 +335,33 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     );
   }
 
-  int _sized(String prompt) => (prompt.length / _charsPerToken).ceil();
+  Future<({int tokens, bool measured})> _size(String prompt, int maxOut) async {
+    final guess = (prompt.length / _charsPerToken).ceil();
+    if (guess + maxOut < measureFrom * windowTokens) {
+      return (tokens: guess, measured: false);
+    }
+    return (tokens: await _measure(prompt), measured: true);
+  }
+
+  Future<int> _measure(String prompt) async {
+    final turn = await _judge.open(maxOutputTokens: 1);
+    try {
+      final tokens = await turn.sizeInTokens(prompt);
+      if (tokens > 0) _charsPerToken = prompt.length / tokens;
+      return tokens;
+    } finally {
+      await turn.close();
+    }
+  }
 
   Future<void> _count(int n, String prompt, String head, String tail) async {
     try {
-      final turn = await _judge.open(maxOutputTokens: 1);
-      try {
-        final tokenizing = Stopwatch()..start();
-        final tokens = await turn.sizeInTokens(prompt);
-        if (tokens > 0) _charsPerToken = prompt.length / tokens;
-        DiagLog.line('${head}promptTok=$tokens '
-            'tokenizeMs=${tokenizing.elapsedMilliseconds} '
-            '${tokens == (prompt.length / 2).ceil() ? 'promptTokLooksEstimated ' : ''}'
-            '$tail');
-      } finally {
-        await turn.close();
-      }
+      final tokenizing = Stopwatch()..start();
+      final tokens = await _measure(prompt);
+      DiagLog.line('${head}promptTok=$tokens '
+          'tokenizeMs=${tokenizing.elapsedMilliseconds} '
+          '${tokens == (prompt.length / 2).ceil() ? 'promptTokLooksEstimated ' : ''}'
+          '$tail');
     } catch (e) {
       DiagLog.line('FNCHECK n=$n count failed: $e');
     }
@@ -368,10 +404,34 @@ Write a short summary of it in under 80 words. Keep every name, company, product
   Future<bool> _confirms(
     ChecklistItem item,
     String quote,
+    int at,
+    List<int> sentenceEnds,
     List<ChecklistItem> topics,
   ) async {
-    final key = '${item.label}|$quote';
-    if (_refused.contains(key)) return false;
+    final end = at + quote.length;
+    final sentence = sentenceEnds.where((e) => e < end).length;
+    final ended = sentence < sentenceEnds.length;
+    final vote = _votes['${item.label}|$quote|$ended'] ??=
+        _Vote(item.label, at, end, sentence, await _asks(item, quote, topics));
+    if (!ended) {
+      return vote.yes &&
+          !_votes.values.any((other) =>
+              other.label == vote.label &&
+              other.sentence == sentence &&
+              !other.yes);
+    }
+    var balance = 0;
+    for (final other in _votes.values) {
+      if (other.overlaps(vote)) balance += other.yes ? 1 : -1;
+    }
+    return vote.yes && balance >= 0;
+  }
+
+  Future<bool> _asks(
+    ChecklistItem item,
+    String quote,
+    List<ChecklistItem> topics,
+  ) async {
     final prompt = confirmTemplate
         .replaceAll('{{quote}}', quote)
         .replaceAll('{{items}}', Quotes.itemsBlockFor(topics));
@@ -384,7 +444,6 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     }
     final picked = Quotes.parseLines(reply.text, [for (final t in topics) t.label]);
     final yes = picked.isNotEmpty && picked.first.label == item.label;
-    if (!yes) _refused.add(key);
     DiagLog.line('FNCONFIRM ${item.label} ${yes ? 'yes' : 'no'} '
         'picked=${picked.isEmpty ? 'none' : picked.first.label} '
         '${reply.millis}ms quote="$quote" raw="${Quotes.clip(reply.text)}"');

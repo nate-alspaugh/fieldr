@@ -17,7 +17,6 @@ import 'lab.dart';
 import 'model_config.dart';
 import 'diag_log.dart';
 import 'people.dart';
-import 'recording_control.dart';
 import 'sherpa_transcriber.dart';
 import 'task_calendar.dart';
 import 'tasks.dart';
@@ -38,8 +37,6 @@ class _EntryScreenState extends State<EntryScreen> {
   final JudgeModel _model = JudgeModel();
   late final CoverageEngine _engine = buildEngine(_model);
   final ChecklistStore _store = ChecklistStore();
-  late final RecordingControl _control =
-      RecordingControl(onStopTapped: _onStopTapped);
 
   CoverageChecklist? _checklist;
   final Map<ChecklistItem, TextEditingController> _labelControllers = {};
@@ -54,6 +51,7 @@ class _EntryScreenState extends State<EntryScreen> {
 
   final PulledSoFar _pulled = PulledSoFar();
   final List<int> _sentenceEndMs = [];
+  final List<int> _sentenceEnds = [];
   List<PulledTask> _book = const [];
   List<Person> _directory = const [];
   List<String> _recentPeople = const [];
@@ -86,7 +84,6 @@ class _EntryScreenState extends State<EntryScreen> {
   void initState() {
     super.initState();
     _asr.transcript.addListener(_onTranscript);
-    _asr.paused.addListener(_onPausedChanged);
     _asr.onSentence = _rememberSentence;
     _asr.onFirstMicAudio = _zeroClockAtMic;
     _load();
@@ -98,9 +95,6 @@ class _EntryScreenState extends State<EntryScreen> {
     _asr.onSentence = null;
     _asr.onFirstMicAudio = null;
     _asr.transcript.removeListener(_onTranscript);
-    _asr.paused.removeListener(_onPausedChanged);
-    _control.hide();
-    _control.dispose();
     _asr.dispose();
     _model.dispose();
     _pulled.dispose();
@@ -179,7 +173,6 @@ class _EntryScreenState extends State<EntryScreen> {
         });
         return;
       }
-      if (Platform.isAndroid) await Permission.notification.request();
       if (!await _asr.init(onDownload: _onDownload)) {
         setState(() {
           _phase = _Phase.idle;
@@ -211,6 +204,7 @@ class _EntryScreenState extends State<EntryScreen> {
     _spoken.clear();
     _snapshots.clear();
     _sentenceEndMs.clear();
+    _sentenceEnds.clear();
     _pulled.clear();
     _taskedSentences = 0;
     _taskedChars = 0;
@@ -221,16 +215,18 @@ class _EntryScreenState extends State<EntryScreen> {
 
   Future<void> _beginWatching(
     CoverageChecklist checklist, {
-    DateTime? noteDay,
+    Note? replaying,
   }) async {
     final sw = Stopwatch()..start();
     await _engine.begin(checklist.items);
-    _calendar = TaskCalendar(noteDay ?? DateTime.now());
+    _calendar = TaskCalendar(replaying?.createdAt ?? DateTime.now());
     try {
       final archive = await EntryArchive.forApp();
       _directory = await archive.tasks.people();
-      _book = await archive.tasks
-          .openTasks(today: _calendar.today, now: DateTime.now());
+      _book = await archive.tasks.openTasks(
+          today: _calendar.today,
+          now: DateTime.now(),
+          exceptNote: replaying?.id);
       _recentPeople = await archive.tasks.recentPeople();
     } catch (e) {
       DiagLog.line('FNTASK book failed: $e');
@@ -265,7 +261,6 @@ class _EntryScreenState extends State<EntryScreen> {
     _clock
       ..reset()
       ..start();
-    await _control.show(paused: false, elapsed: Duration.zero);
     await _asr.start();
     _judgeTimer?.cancel();
     _judgeTimer = Timer.periodic(_judgeInterval, (_) => _tick());
@@ -281,36 +276,21 @@ class _EntryScreenState extends State<EntryScreen> {
 
   int get _nowMs => _clock.elapsedMilliseconds + _clockLeadMs;
 
-  void _onStopTapped() {
-    if (_phase == _Phase.recording && _judgeTimer != null) _stop();
-  }
-
-  void _onPausedChanged() {
-    if (_phase != _Phase.recording) return;
-    final paused = _asr.paused.value;
-    _control.show(
-      paused: paused,
-      elapsed: Duration(milliseconds: (_asr.audioSeconds * 1000).round()),
-    );
-    if (!mounted) return;
-    setState(() => _status = paused
-        ? 'Paused for a call. Picks up the same note when it ends.'
-        : 'Listening. Talk through the visit.');
-  }
-
   Future<void> _stop() async {
     if (_finalising) return;
     setState(() => _finalising = true);
     _judgeTimer?.cancel();
     _judgeTimer = null;
     await _asr.stop();
-    await _control.hide();
     final noteId = await _saveRecording();
     await _finishEntry();
     final checklist = _checklist;
     if (noteId != null) await _saveTasks(noteId);
     if (!mounted) return;
-    setState(() => _phase = _Phase.ready);
+    setState(() {
+      _finalising = false;
+      _phase = _Phase.ready;
+    });
     DiagLog.line('=== ENTRY END judged=$_judged '
         'covered=${checklist?.coveredCount} ===');
   }
@@ -338,7 +318,6 @@ class _EntryScreenState extends State<EntryScreen> {
   }
 
   Future<void> _saveTasks(String noteId) async {
-    if (_pulled.count == 0) return;
     try {
       final archive = await EntryArchive.forApp();
       await archive.tasks.saveNote(noteId, _pulled.tasks);
@@ -378,7 +357,6 @@ class _EntryScreenState extends State<EntryScreen> {
       for (final item in checklist.items) {
         item.confirmed = true;
       }
-      _finalising = false;
       _status = checklist.missed.isEmpty
           ? 'Everything covered.'
           : 'Still missing: '
@@ -400,6 +378,7 @@ class _EntryScreenState extends State<EntryScreen> {
   void _rememberSentence(String sentence, double atSec) {
     _spoken.add(Spoken(atSec: atSec, text: sentence));
     _sentenceEndMs.add(_nowMs);
+    _sentenceEnds.add(_asr.committedText.length);
   }
 
   TaskAsk? _taskAsk() {
@@ -438,7 +417,7 @@ class _EntryScreenState extends State<EntryScreen> {
   void _applyTasks(TaskReply reply, TaskAsk ask, int landedAt, int sentences) {
     final endedAt = _sentenceEndMs[sentences - 1];
     String timing(String quote) {
-      final said = _asr.spokenAtMs(quote);
+      final said = _asr.spokenAtMs(quote, latest: true);
       return 'sentenceEndAt=${endedAt}ms shownAt=${landedAt}ms '
           'afterSentence=${landedAt - endedAt}ms'
           '${said == null ? '' : ' saidAt=${said}ms afterSpeech=${landedAt - said}ms'}';
@@ -450,7 +429,7 @@ class _EntryScreenState extends State<EntryScreen> {
         ask: ask,
         ref: 'T${_nextRef++}',
         quote: line.quote,
-        saidAtMs: _asr.spokenAtMs(line.quote),
+        saidAtMs: _asr.spokenAtMs(line.quote, latest: true),
         now: DateTime.now(),
       );
       _pulled.add(task);
@@ -467,7 +446,10 @@ class _EntryScreenState extends State<EntryScreen> {
       }
       _pulled.merged(
         task,
-        TaskSource(quote: same.quote, saidAtMs: _asr.spokenAtMs(same.quote)),
+        TaskSource(
+          quote: same.quote,
+          saidAtMs: _asr.spokenAtMs(same.quote, latest: true),
+        ),
       );
       DiagLog.line('FNTASK same ${task.ref} id=${task.id} '
           'quote="${same.quote}" ${timing(same.quote)}');
@@ -526,7 +508,8 @@ class _EntryScreenState extends State<EntryScreen> {
     final sentences = _spoken.length;
     final committedChars = _asr.committedText.length;
     try {
-      final result = await _engine.check(full, items, tasks: ask);
+      final result = await _engine.check(full, items,
+          tasks: ask, sentenceEnds: List.of(_sentenceEnds));
       _judged++;
       if (ask != null) {
         _taskedSentences = sentences;
@@ -628,7 +611,7 @@ class _EntryScreenState extends State<EntryScreen> {
     DiagLog.line('=== REPLAY START audio=${seconds.toStringAsFixed(1)}s '
         'engine=${_engine.name} '
         'note=${note.id} sha256=${note.audioSha256} ===');
-    await _beginWatching(checklist, noteDay: note.createdAt);
+    await _beginWatching(checklist, replaying: note);
     _clock
       ..reset()
       ..start();
@@ -641,7 +624,10 @@ class _EntryScreenState extends State<EntryScreen> {
     await _finishEntry();
     await _saveTasks(note.id);
     if (!mounted) return;
-    setState(() => _replaying = false);
+    setState(() {
+      _finalising = false;
+      _replaying = false;
+    });
     DiagLog.line('=== REPLAY END judged=$_judged '
         'covered=${checklist.coveredCount} ===');
   }

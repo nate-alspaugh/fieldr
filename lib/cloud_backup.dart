@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'app_paths.dart';
 import 'diag_log.dart';
+import 'entry_archive.dart';
 
 class CloudBackup {
   CloudBackup._();
@@ -38,7 +39,16 @@ class CloudBackup {
       final db = await AppPaths.database();
       await _channel.invokeMethod<void>('setExcluded', {
         'excluded': !allowed,
-        'paths': [notes.path, db, '$db-journal', '$db-wal', '$db-shm'],
+        'paths': [
+          notes.path,
+          ?DiagLog.path,
+          '${files.path}/${EntryArchive.lastEntryWav}',
+          '${files.path}/${EntryArchive.lastEntryJson}',
+          db,
+          '$db-journal',
+          '$db-wal',
+          '$db-shm',
+        ],
       });
     }
     DiagLog.line('FNBACKUP cloud backup ${allowed ? 'on' : 'off'}');

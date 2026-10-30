@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../app_services.dart';
 import '../design_tokens.dart';
+import '../diag_log.dart';
 import '../note_models.dart';
+import '../recording_control.dart';
 import '../recording_session.dart';
 import '../widgets/parts.dart';
 
@@ -44,23 +46,14 @@ Future<void> showFollowUpSheet(
     barrierColor: Tokens.of(context).scrim,
     builder: (c) => SheetFrame(
       child: _FollowUp(
-        session: RecordingSession(
-          speech: services.speech,
-          engine: services.engine,
-          book: services.book,
-          list: TalkingPointList(
-            id: detail.listId ?? 'follow-up',
-            name: detail.listName ?? 'Follow-up',
-            isDefault: false,
-            topics: topics,
-          ),
-          readPulled: services.readPulled,
-          followUp: FollowUpTarget(
-            noteId: detail.note.id,
-            positions: positions,
-          ),
-          now: services.now,
+        services: services,
+        list: TalkingPointList(
+          id: detail.listId ?? 'follow-up',
+          name: detail.listName ?? 'Follow-up',
+          isDefault: false,
+          topics: topics,
         ),
+        target: FollowUpTarget(noteId: detail.note.id, positions: positions),
       ),
     ),
   );
@@ -70,43 +63,76 @@ Future<void> showFollowUpSheet(
 }
 
 class _FollowUp extends StatefulWidget {
-  const _FollowUp({required this.session});
+  const _FollowUp({
+    required this.services,
+    required this.list,
+    required this.target,
+  });
 
-  final RecordingSession session;
+  final AppServices services;
+  final TalkingPointList list;
+  final FollowUpTarget target;
 
   @override
   State<_FollowUp> createState() => _FollowUpState();
 }
 
 class _FollowUpState extends State<_FollowUp> {
+  late final RecordingControl _control = RecordingControl(onStopTapped: _done);
+  late final RecordingSession _session = RecordingSession(
+    speech: widget.services.speech,
+    engine: widget.services.engine,
+    book: widget.services.book,
+    list: widget.list,
+    readPulled: widget.services.readPulled,
+    followUp: widget.target,
+    control: _control,
+    now: widget.services.now,
+  );
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => widget.session.start());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _session.start());
   }
 
   @override
   void dispose() {
-    final s = widget.session;
-    if (s.isOpen) s.discard();
-    s.dispose();
+    if (_session.isOpen) _session.discard();
+    _session.dispose();
+    _control.dispose();
     super.dispose();
   }
 
   Future<void> _cancel() async {
-    await widget.session.discard();
+    if (!_session.isOpen) return;
+    await _session.discard();
     if (mounted) Navigator.of(context).pop(false);
   }
 
   Future<void> _done() async {
-    final id = await widget.session.finish();
-    if (mounted) Navigator.of(context).pop(id != null);
+    if (!_session.isOpen) return;
+    var added = false;
+    try {
+      added = await _session.finish() != null;
+    } catch (e) {
+      DiagLog.line('FNFOLLOWUP finish failed: $e');
+      if (mounted) {
+        showToast(
+          context,
+          _session.savedNoteId == null
+              ? 'The follow-up couldn’t be saved.'
+              : 'Saved the follow-up, but couldn’t finish adding it.',
+        );
+      }
+    }
+    if (mounted) Navigator.of(context).pop(added);
   }
 
   @override
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
-    final session = widget.session;
+    final session = _session;
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) {

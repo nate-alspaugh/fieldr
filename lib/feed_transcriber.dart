@@ -54,7 +54,8 @@ class FeedTranscriber implements Transcriber {
   double get audioSeconds => _inner.audioSeconds;
 
   @override
-  int? spokenAtMs(String quote) => _inner.spokenAtMs(quote);
+  int? spokenAtMs(String quote, {bool latest = false}) =>
+      _inner.spokenAtMs(quote, latest: latest);
 
   @override
   List<SpokenWord> get words => _inner.words;

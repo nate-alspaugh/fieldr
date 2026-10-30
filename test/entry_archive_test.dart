@@ -131,6 +131,32 @@ void main() {
           wavFromPcm16(original, sampleRate: 16000));
       expect((await archive.notes()).length, 1);
     });
+
+    test('a follow-up skips a name an earlier failed save left on disk',
+        () async {
+      final noteId = await archive.saveRecording(
+        pcm: tone(800, 5),
+        sentences: const [],
+        words: const [],
+        at: DateTime(2026, 10, 29, 9),
+      );
+      final leftover = archive.fileOf(noteId, 'followup-1.wav')
+        ..writeAsBytesSync(wavFromPcm16(tone(400, 3), sampleRate: 16000));
+      final kept = leftover.readAsBytesSync();
+      final follow = tone(800, 9);
+
+      final name = await archive.saveFollowUp(
+        noteId: noteId,
+        pcm: follow,
+        sentences: const [],
+        words: const [],
+      );
+
+      expect(name, 'followup-2.wav');
+      expect(leftover.readAsBytesSync(), kept);
+      expect(archive.fileOf(noteId, name).readAsBytesSync(),
+          wavFromPcm16(follow, sampleRate: 16000));
+    });
   });
 
   group('import of the old last-entry recording', () {
