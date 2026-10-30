@@ -20,8 +20,18 @@ flutter devices
 flutter run --release
 ```
 
-First launch downloads the speech model and the Gemma 4 E2B model (about 2.6 GB) over
-wifi. After that, fully offline.
+First launch shows setup: welcome, name, microphone, then "Download the AI now, on
+Wi-Fi?". The speech model and Gemma 4 E2B (about 2.6 GB) download in the background;
+Record shows "Getting ready… NN%" until they are in. After that, fully offline.
+
+## Dev builds
+
+| Define | What it does |
+|---|---|
+| `FN_DEV=true` | opens the old dev screen (Set up, Record, Replay a saved note) instead of the app |
+| `FN_LAB=true` | the dev screen, then feeds fixed transcripts to the engine |
+| `FN_MAC_REPLAYS=<n>` | the Mac replay run below |
+| `FN_FEED_WAV=<file>` | Record streams `<files>/<file>` (a copy of a saved clip) in place of the mic, for emulators whose mic hears nothing. Pause does nothing in this mode |
 
 ## Mac test build (dev only, never shipped)
 
@@ -43,8 +53,22 @@ there first. The Mac build never downloads the AI model.
 
 ```
 lib/
-├── main.dart                   startup: log, old-recording import, AI engine
-├── entry_screen.dart           record, live checkmarks, Stop, Replay a saved note
+├── main.dart                   startup: log, old-recording import, services, app
+├── screens/                    splash and setup, the 4 tabs, New Note, Recording,
+│                               Summary, transcript, Entries, lists, topic by voice
+├── widgets/parts.dart          the design's shared parts (rows, buttons, sheets)
+├── app_services.dart           what every screen reads (store, speech, engine, player)
+├── recording_session.dart      one note being recorded: checks, pause, calls, save
+├── note_book.dart              lists, topics, note details, edits, undo log (database)
+├── note_book_schema.dart       the step 3 tables (database version 2)
+├── note_models.dart            lists, topics, pulled items, topic results, lines
+├── note_writers.dart           summary and title writer seam; topic-by-voice writer
+├── note_playback.dart          plays a note's audio from any moment
+├── transcript_edits.dart       a fixed line re-checks the topics and items it proved
+├── topic_voice.dart            say a topic, get a name and meaning
+├── model_readiness.dart        background download and "Getting ready" percent
+├── feed_transcriber.dart       dev only: a saved clip copy in place of the mic
+├── entry_screen.dart           dev screen: record, live checkmarks, Replay a saved note
 ├── coverage_engine.dart        what a check returns and how it is applied
 ├── engines/reread_engine.dart  each check re-reads the whole entry in a fresh chat
 ├── engine_choice.dart          which engine the app runs
@@ -61,7 +85,9 @@ lib/
 ├── model_store.dart            download once, offline after
 ├── model_config.dart           model URLs and tuning knobs
 ├── wav.dart, pcm16_decoder.dart  audio bytes
-├── design_tokens.dart, design_parts.dart  the look
+├── design_tokens.dart          the design's colors, type and spacing
+├── app_theme.dart              the app theme built from the tokens
+├── design_parts.dart           the dev screen's parts
 └── diag_log.dart               on-device log
 ```
 
@@ -73,7 +99,11 @@ Every recording is kept as its own note. Nothing is overwritten.
 <files>/notes/<note-id>/audio.wav        16 kHz, 16-bit, mono WAV, written once
                         sentences.json   recognizer sentences with their times
                         words.json       each word with when it was spoken
+                        followup-1.wav   a follow-up recorded from Summary, plus
+                                         its own -sentences.json and -words.json
 ```
+
+- Deleting a note in the app hides it from Entries. Its folder and audio stay on disk.
 
 - `<files>` is the app's external files folder on Android (reachable with
   `adb pull`) and Application Support on iOS and macOS.
