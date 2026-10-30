@@ -113,7 +113,7 @@ class _LineRow extends StatelessWidget {
     final t = Tokens.of(context);
     return Tap(
       onTap: onTap,
-      label: line.title,
+      label: onTap == null ? null : line.title,
       child: Container(
         padding: EdgeInsets.symmetric(vertical: t.s16),
         decoration: BoxDecoration(
@@ -199,7 +199,7 @@ class _MorningBriefScreenState extends State<MorningBriefScreen> {
         Card2(
           key: const Key('brief-stats'),
           radius: t.r2Xl,
-          padding: EdgeInsets.symmetric(horizontal: t.s20, vertical: t.s20),
+          padding: EdgeInsets.symmetric(horizontal: t.s8, vertical: t.s20),
           child: IntrinsicHeight(
             child: Row(
               children: [
@@ -314,7 +314,7 @@ class _Stat extends StatelessWidget {
     final t = Tokens.of(context);
     return Expanded(
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: t.s16),
+        padding: EdgeInsets.symmetric(horizontal: t.s12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -465,9 +465,9 @@ class _EndOfDayScreenState extends State<EndOfDayScreen> {
               ScoreRing(
                 covered: brief.done,
                 total: brief.total,
-                size: 100,
-                stroke: 9,
-                textSize: 28,
+                size: 88,
+                stroke: 8,
+                textSize: 26,
                 track: t.inkTile,
                 ink: t.onInk,
               ),

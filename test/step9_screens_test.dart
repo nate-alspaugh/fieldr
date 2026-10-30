@@ -52,7 +52,7 @@ void main() {
       expect(find.byIcon(Icons.more_horiz), findsNothing);
       expect(find.text('in 18 min'), findsOneWidget);
       expect(find.text('Riverside Freight Lines'), findsOneWidget);
-      expect(find.text('Trucking fleet · 1420 River Rd · Client since 2026'),
+      expect(find.text('Trucking fleet · 1420 River Rd · Client since 2022'),
           findsOneWidget);
       expect(find.text('21 days', findRichText: true), findsOneWidget);
       expect(find.text('6 visits', findRichText: true), findsOneWidget);

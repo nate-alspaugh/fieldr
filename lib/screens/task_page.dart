@@ -287,7 +287,7 @@ class _TaskPageState extends State<TaskPage> {
             ? null
             : () => Navigator.of(context).push(
                 fieldrRoute<void>((_) => SummaryScreen(noteId: r.noteId!))),
-        label: r.title,
+        label: r.noteId == null ? null : r.title,
         child: Container(
           padding: EdgeInsets.symmetric(vertical: t.s16),
           decoration: BoxDecoration(

@@ -160,9 +160,10 @@ class VisitPrep {
     ];
     final name = business?.name ??
         TaskText.title(task, company: clients.clientName(task));
-    final since = notes.isEmpty
-        ? business?.createdAt.year
-        : notes.last.createdAt.year;
+    final since = [
+      ?business?.createdAt.year,
+      if (notes.isNotEmpty) notes.last.createdAt.year,
+    ].fold<int?>(null, (a, b) => a == null || b < a ? b : a);
     return VisitPrep._(
       task: task,
       business: business,
