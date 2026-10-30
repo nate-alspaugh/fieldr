@@ -189,7 +189,9 @@ class _MessageTaskPageState extends State<MessageTaskPage> {
           'switched to email.';
     }
     if (_channel == Channel.text && !_hasPhone && !_hasEmail) {
-      return 'No number for ${data.name}. Pick them in Messages.';
+      return data.person == null && data.task.person == null
+          ? 'No one was named. Pick who in Messages.'
+          : 'No number for ${data.name}. Pick them in Messages.';
     }
     final why = data.task.channelWhy.trim();
     if (why.isEmpty || data.task.channel != _channel) return null;

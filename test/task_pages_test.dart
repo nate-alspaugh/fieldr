@@ -379,6 +379,35 @@ void main() {
       expect(h.opened.single.path, 'ana@oakwood.com');
     });
 
+    testWidgets('a message with no one named says so and opens Messages '
+        'with only the draft', (tester) async {
+      final task = (await tester.runAsync(() async {
+        final t = PulledTask(
+          ref: 'T1',
+          kind: TaskKind.message,
+          checkOnIt: false,
+          day: DateTime(2026, 10, 30),
+          bucket: TimeBucket.none,
+          channel: Channel.text,
+          what: 'confirm the delivery window',
+          why: '',
+          createdAt: h.now,
+          sources: const [],
+        );
+        await h.archive.tasks.add(t);
+        return t;
+      }))!;
+      await open(tester, task);
+      expect(
+        find.text('No one was named. Pick who in Messages.'),
+        findsOneWidget,
+      );
+      expect((h.drafts as FakeDraftWriter).prompts.single, contains('"Hi,"'));
+      await tester.tap(find.text('Open Messages'));
+      await settle(tester);
+      expect(h.opened.single.toString(), startsWith('sms:?body=Hi%20Ana'));
+    });
+
     testWidgets('a hand-added message hides the note summary card', (
       tester,
     ) async {
