@@ -34,6 +34,7 @@ Record shows "Getting ready… NN%" until they are in. After that, fully offline
 | `FN_MAC_REPLAYS=<n>` | the Mac replay run below |
 | `FN_FEED_WAV=<file>` | Record streams `<files>/<file>` (a copy of a saved clip) in place of the mic, for emulators whose mic hears nothing. Pause does nothing in this mode |
 | `FN_AUTO_NOTES=<a.wav,b.wav>` | skips setup, then records one note per listed clip copy in `<files>` on the default list through the real Recording and Summary screens, waits for the summary, and holds it `FN_AUTO_HOLD_SECONDS` (default 15). Logs the day and section each of the note's tasks landed on (`FNDAY`). Quits after the last one on a Mac |
+| `FN_AUTO_PAGES=true` | with `FN_AUTO_NOTES`: after each note, opens the page of each of its call, message and order tasks, waits for the AI draft, and logs it (`FNPAGE`) |
 | `FN_WRONG_WEEKDAY=true` | with `FN_AUTO_NOTES`: shifts the weekday of every day the AI names by one, to show the app's weekday check flag it ("Check the day") |
 
 ## Mac test build (dev only, never shipped)
@@ -108,7 +109,8 @@ lib/
 ├── note_writers.dart           summary and title writer; topic-by-voice writer
 ├── live_tasks.dart             tasks during a note: when to ask, Pulled so far, save
 ├── judge_gate.dart             one AI turn at a time across checks and writers
-├── dev_auto_notes.dart         dev only: replays clip copies through the screens
+├── dev_auto_notes.dart         dev only: replays clip copies through the screens,
+│                               then opens each task page (FN_AUTO_PAGES)
 ├── note_playback.dart          plays a note's audio from any moment
 ├── transcript_edits.dart       a fixed line re-checks the topics and items it proved
 ├── topic_voice.dart            say a topic, get a name and meaning
@@ -124,6 +126,9 @@ lib/
 ├── directory.dart              businesses, map positions, miles, visit counts
 ├── directory_store.dart        people, businesses and note links in the database
 ├── task_store.dart             tasks and their source notes in the database
+├── task_drafts.dart            task-page drafts: prompts, tone rewrites, order
+│                               fields kept only when said, word-by-word writing
+├── hand_off.dart               opens the dialer, Messages or Mail with the draft
 ├── your_day.dart               a day's sections (Up next, Later, Anytime, Done,
 │                               Overdue), row wording, getting-started steps
 ├── say_a_task.dart             "Hold and say it": one sentence through the task check
