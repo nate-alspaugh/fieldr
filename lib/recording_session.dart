@@ -378,6 +378,7 @@ class RecordingSession extends ChangeNotifier {
     if (_phase == RecordingPhase.done || _phase == RecordingPhase.discarded) {
       return;
     }
+    _phase = RecordingPhase.discarded;
     _stopTimers();
     _elapsed.stop();
     _watching = false;
@@ -385,7 +386,6 @@ class RecordingSession extends ChangeNotifier {
     await control?.hide();
     await engine.end();
     _detach();
-    _phase = RecordingPhase.discarded;
     notifyListeners();
     DiagLog.line(
       '=== NOTE DISCARDED after ${_elapsed.elapsedMilliseconds}ms ===',

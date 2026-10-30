@@ -98,7 +98,12 @@ class _RecordingScreenState extends State<RecordingScreen> {
     );
     if (discard != true || !mounted || !session.isOpen) return;
     await session.discard();
-    if (mounted) Navigator.of(context).pop();
+    if (mounted) _clearAbove().pop();
+  }
+
+  NavigatorState _clearAbove() {
+    final route = ModalRoute.of(context);
+    return Navigator.of(context)..popUntil((r) => r == route);
   }
 
   Future<void> _finish() async {
@@ -117,10 +122,10 @@ class _RecordingScreenState extends State<RecordingScreen> {
     if (problem != null) showToast(context, problem);
     final noteId = session.savedNoteId;
     if (noteId == null) {
-      Navigator.of(context).pop();
+      _clearAbove().pop();
       return;
     }
-    await Navigator.of(context).pushReplacement(
+    await _clearAbove().pushReplacement(
       fieldrRoute<void>((_) => SummaryScreen(noteId: noteId)),
     );
   }
