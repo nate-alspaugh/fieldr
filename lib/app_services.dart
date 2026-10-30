@@ -1,11 +1,13 @@
 import 'package:flutter/widgets.dart';
 
+import 'calendar_sync.dart';
 import 'coverage_engine.dart';
 import 'model_readiness.dart';
 import 'note_book.dart';
 import 'note_playback.dart';
 import 'note_writers.dart';
 import 'transcriber.dart';
+import 'whereabouts.dart';
 
 class AppServices {
   AppServices({
@@ -18,8 +20,12 @@ class AppServices {
     this.noteWriter = const NoNoteWriter(),
     required this.topicWriter,
     this.readPulled = noPulledItems,
+    this.whereabouts = const NoWhereabouts(),
+    CalendarSync? calendar,
     DateTime Function()? now,
-  }) : now = now ?? DateTime.now;
+  })  : now = now ?? DateTime.now,
+        calendar = calendar ??
+            CalendarSync(book: book, phone: const NoPhoneCalendar(), now: now);
 
   final NoteBook book;
   final ModelReadiness readiness;
@@ -30,6 +36,8 @@ class AppServices {
   final NoteWriter noteWriter;
   final TopicWriter topicWriter;
   final PulledReader readPulled;
+  final Whereabouts whereabouts;
+  final CalendarSync calendar;
   final DateTime Function() now;
 }
 

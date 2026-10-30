@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../app_services.dart';
+import '../calendar_sync.dart';
 import '../design_tokens.dart';
 import '../widgets/parts.dart';
 import 'entries_screen.dart';
@@ -17,8 +21,57 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   late HomeTab _tab = widget.initial;
+  CalendarSync? _calendar;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final calendar = Services.of(context).calendar;
+    if (_calendar == calendar) return;
+    _calendar?.removeListener(_onCalendar);
+    _calendar = calendar..addListener(_onCalendar);
+    unawaited(calendar.run());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _calendar?.removeListener(_onCalendar);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_calendar?.run());
+  }
+
+  void _onCalendar() {
+    final removed = _calendar!.takeRemoved();
+    if (removed.isEmpty || !mounted) return;
+    final book = Services.of(context).book;
+    showToast(
+      context,
+      removed.length == 1
+          ? '${removed.single.title} was deleted in your calendar, '
+              'so it left Your Day'
+          : '${removed.length} visits were deleted in your calendar, '
+              'so they left Your Day',
+      action: 'Undo',
+      onAction: () async {
+        for (final r in removed) {
+          await book.reopenTask(r.task.id!);
+        }
+      },
+    );
+  }
 
   void _go(HomeTab tab) => setState(() => _tab = tab);
 
