@@ -199,7 +199,6 @@ class _ListOption extends StatelessWidget {
       inMutuallyExclusiveGroup: true,
       child: Tap(
         onTap: onTap,
-        label: title,
         child: AnimatedContainer(
           duration: motion(context, t.micro),
           padding: EdgeInsets.all(t.s16),

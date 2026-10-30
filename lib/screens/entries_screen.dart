@@ -249,7 +249,6 @@ class _ListCard extends StatelessWidget {
     final n = list.topics.length;
     return Tap(
       onTap: onTap,
-      label: list.name,
       child: Container(
         width: 150,
         padding: EdgeInsets.all(t.s16),
@@ -353,7 +352,6 @@ class _EntryRow extends StatelessWidget {
       child: Tap(
         onTap: onTap,
         onLongPress: onMenu,
-        label: note.title,
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: t.gutter),
           child: Container(
@@ -383,9 +381,13 @@ class _EntryRow extends StatelessWidget {
                       SizedBox(height: t.s2),
                       Row(
                         children: [
-                          Text(
-                            '$when · ${lengthText(note.durationMs)}',
-                            style: t.data,
+                          Flexible(
+                            child: Text(
+                              '$when · ${lengthText(note.durationMs)}',
+                              style: t.data,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                           if (note.taskCount > 0) ...[
                             SizedBox(width: t.s8),

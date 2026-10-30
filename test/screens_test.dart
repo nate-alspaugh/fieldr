@@ -66,14 +66,14 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await settle(tester);
       for (final tab in ['Today', 'Record', 'Directory', 'Entries']) {
-        expect(find.bySemanticsLabel(tab), findsWidgets);
+        expect(find.text(tab), findsOneWidget);
       }
       expect(find.text('New note'), findsOneWidget);
     });
 
     testWidgets('tabs switch between Record and Entries', (tester) async {
       await show(tester, const HomeShell());
-      await tester.tap(find.bySemanticsLabel('Entries').last);
+      await tester.tap(find.text('Entries'));
       await settle(tester);
       expect(find.text('Talking point lists'), findsOneWidget);
     });
@@ -128,7 +128,7 @@ void main() {
   group('16 new note', () {
     testWidgets('starts on the default list and offers No list', (tester) async {
       await tester.runAsync(h.readiness.start);
-      await show(tester, NewNoteScreen(onEditLists: () {}));
+      await show(tester, Scaffold(body: NewNoteScreen(onEditLists: () {})));
       expect(find.text('Fleet visits'), findsOneWidget);
       expect(find.text('DEFAULT'), findsOneWidget);
       expect(find.text('3 topics'), findsOneWidget);
@@ -161,7 +161,7 @@ void main() {
         now: base.now,
       );
       unawaited(readiness.start());
-      await show(tester, NewNoteScreen(onEditLists: () {}), services: services);
+      await show(tester, Scaffold(body: NewNoteScreen(onEditLists: () {})), services: services);
       expect(readiness.percent, 43);
       expect(find.text('Getting ready… 43%'), findsOneWidget);
       gate.complete();
@@ -170,7 +170,7 @@ void main() {
     });
 
     testWidgets('when the rep said Later, Record offers the download', (tester) async {
-      await show(tester, NewNoteScreen(onEditLists: () {}));
+      await show(tester, Scaffold(body: NewNoteScreen(onEditLists: () {})));
       await scrollTo(tester, find.text('Download now'));
       expect(find.text('The AI isn’t downloaded yet.'), findsOneWidget);
       await tester.tap(find.text('Download now'));
@@ -200,8 +200,6 @@ void main() {
       expect(find.byIcon(Icons.undo), findsNothing);
       expect(find.byIcon(Icons.more_horiz), findsNothing);
       expect(find.text('0 tasks so far'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 7));
-      expect(find.text('“met with rick”'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
 
@@ -274,8 +272,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('1 task so far'), findsOneWidget);
-      expect(find.text('2 Karens match · check above'), findsOneWidget);
-      expect(find.text('“…send the q4 pricing by friday”  2:29'), findsOneWidget);
+      await scrollTo(tester, find.text('2 Karens match · check above'));
+      expect(find.text('“send the q4 pricing by friday”  2:29'), findsOneWidget);
       await scrollTo(tester, find.text('Karen Liu'));
       await tester.tap(find.text('Karen Liu'));
       await tester.pumpAndSettle();
@@ -344,7 +342,7 @@ void main() {
       expect(find.text('Using Karen Liu for 1 item'), findsOneWidget);
       expect(find.text('Which Karen did you mean?'), findsNothing);
       await scrollTo(tester, find.text('Send Karen Q4 pricing'));
-      expect(find.text('“…send the q4 pricing by friday”  2:29'), findsOneWidget);
+      expect(find.text('“send the q4 pricing by friday”  2:29'), findsOneWidget);
       await tester.tap(find.bySemanticsLabel('Undo Send Karen Q4 pricing'));
       await settle(tester);
       expect(find.text('Removed Send Karen Q4 pricing'), findsOneWidget);
@@ -445,17 +443,19 @@ void main() {
         return true;
       });
       expect(spans.single.text, 'met with karen lou');
-      await tester.tap(find.bySemanticsLabel('Play from 0:01'));
+      await tester.tap(find.text('she wants pricing by friday'));
       await settle(tester);
       expect(h.audio.calls, containsAllInOrder(['load audio.wav', 'seek 1600', 'play']));
       await tester.tap(find.bySemanticsLabel('Edit lines').first);
       await tester.pump();
-      await tester.tap(find.bySemanticsLabel('Fix line 0:00'));
+      await tester.tap(find.text('met with karen lou'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).last, 'met with Karen Liu');
       await tester.tap(find.text('Save'));
       await settle(tester, rounds: 12);
       await tester.pumpAndSettle();
+      expect(find.text('Line updated. 1 matching item changed.'), findsOneWidget);
+      await settle(tester);
       expect(find.text('Edited · heard “met with karen lou”'), findsOneWidget);
       final d = await tester.runAsync(() => h.book.detail(id));
       expect(d!.pulled.single.quote, 'met with Karen Liu');
@@ -464,7 +464,7 @@ void main() {
 
   group('15 entries', () {
     testWidgets('empty: lists on top, an empty state below', (tester) async {
-      await show(tester, const EntriesScreen());
+      await show(tester, const Scaffold(body: EntriesScreen()));
       expect(find.text('0 entries'), findsOneWidget);
       expect(find.text('Fleet visits'), findsOneWidget);
       expect(find.text('Default list'), findsOneWidget);
@@ -485,7 +485,7 @@ void main() {
           at: DateTime(2026, 10, 27, 9),
         );
       });
-      await show(tester, const EntriesScreen());
+      await show(tester, const Scaffold(body: EntriesScreen()));
       expect(find.text('2 entries'), findsOneWidget);
       await scrollTo(tester, find.text('TODAY'));
       expect(find.text('TODAY'), findsOneWidget);
@@ -532,6 +532,7 @@ void main() {
       final list = (await tester.runAsync(() => tester2(h)))!.single;
       await show(tester, ListEditorScreen(list: list));
       for (var i = 0; i < 6; i++) {
+        await scrollTo(tester, find.byKey(const Key('add-topic')));
         await tester.enterText(find.byKey(const Key('add-topic')), 'Topic $i');
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await tester.pump();

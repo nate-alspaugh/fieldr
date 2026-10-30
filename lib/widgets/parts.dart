@@ -100,9 +100,11 @@ class _TapState extends State<Tap> {
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
     return Semantics(
+      container: true,
       button: widget.onTap != null,
       enabled: widget.onTap != null,
       label: widget.label,
+      excludeSemantics: widget.label != null,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
@@ -350,6 +352,7 @@ class MicroLabelText extends StatelessWidget {
     return Text(
       text.toUpperCase(),
       style: t.microLabel.copyWith(color: color),
+      overflow: TextOverflow.ellipsis,
     );
   }
 }
@@ -596,7 +599,13 @@ class ScopeTag extends StatelessWidget {
           color: t.ink,
         ),
         SizedBox(width: t.s4),
-        Text(scope.label, style: t.small.copyWith(color: t.ink)),
+        Flexible(
+          child: Text(
+            scope.label,
+            style: t.small.copyWith(color: t.ink),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
       ],
     );
   }
@@ -645,7 +654,6 @@ class PulledItemRow extends StatelessWidget {
     final statusColor = flagged ? t.live : t.accent;
     return Tap(
       onTap: onTap,
-      label: item.title,
       child: AnimatedContainer(
         duration: motion(context, t.standard),
         padding: EdgeInsets.all(t.s16),

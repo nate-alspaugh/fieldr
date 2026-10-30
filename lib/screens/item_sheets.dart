@@ -273,8 +273,10 @@ class _ItemSheetState extends State<_ItemSheet> {
                     children: [
                       Icon(pulledIcon(_item), size: 16, color: t.muted),
                       SizedBox(width: t.s6),
-                      MicroLabelText(
-                        '${pulledKindLabel(_item)} · added from your note',
+                      Flexible(
+                        child: MicroLabelText(
+                          '${pulledKindLabel(_item)} · added from your note',
+                        ),
                       ),
                     ],
                   ),

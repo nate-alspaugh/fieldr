@@ -9,8 +9,14 @@ import 'topic_voice_sheet.dart';
 const List<(String, String)> starterTopics = [
   ('Pricing', 'Prices, a quote, or what something costs came up.'),
   ('Retreads', 'Retreading or recapping their tires came up.'),
-  ('Competitors', 'Another supplier or brand they buy from or are considering.'),
-  ('Roadside downtime', 'Trucks off the road: blowouts, breakdowns, roadside calls.'),
+  (
+    'Competitors',
+    'Another supplier or brand they buy from or are considering.',
+  ),
+  (
+    'Roadside downtime',
+    'Trucks off the road: blowouts, breakdowns, roadside calls.',
+  ),
   ('Fleet size', 'How many trucks, trailers or machines they run.'),
   ('Who makes the call', 'Who decides, approves or signs off on buying.'),
   ('Next visit', 'A day, date or time was named for the next visit.'),
@@ -28,8 +34,9 @@ class ListEditorScreen extends StatefulWidget {
 
 class _ListEditorScreenState extends State<ListEditorScreen> {
   late TalkingPointList _list = widget.list;
-  late final TextEditingController _name =
-      TextEditingController(text: widget.list.name);
+  late final TextEditingController _name = TextEditingController(
+    text: widget.list.name,
+  );
   final TextEditingController _add = TextEditingController();
   int _listCount = 0;
 
@@ -54,9 +61,9 @@ class _ListEditorScreenState extends State<ListEditorScreen> {
   void _addTopic(String name, String meaning) {
     if (name.trim().isEmpty) return;
     final topic = Services.of(context).book.newTopic(
-          name: name.trim(),
-          meaning: meaning.trim().isEmpty ? name.trim() : meaning.trim(),
-        );
+      name: name.trim(),
+      meaning: meaning.trim().isEmpty ? name.trim() : meaning.trim(),
+    );
     _setTopics([..._list.topics, topic]);
   }
 
@@ -67,11 +74,8 @@ class _ListEditorScreenState extends State<ListEditorScreen> {
       return;
     }
     await Services.of(context).book.saveList(
-          _list.copyWith(
-            name: name,
-            isDefault: _list.isDefault || _listCount == 0,
-          ),
-        );
+      _list.copyWith(name: name, isDefault: _list.isDefault || _listCount == 0),
+    );
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -113,9 +117,9 @@ class _ListEditorScreenState extends State<ListEditorScreen> {
   Future<void> _voice() async {
     final draft = await showTopicVoiceSheet(context);
     if (draft == null || !mounted) return;
-    final topic = Services.of(context)
-        .book
-        .newTopic(name: draft.name, meaning: draft.meaning);
+    final topic = Services.of(
+      context,
+    ).book.newTopic(name: draft.name, meaning: draft.meaning);
     _setTopics([
       ..._list.topics,
       draft.scope == null ? topic : topic.copyWith(scope: draft.scope),
@@ -194,10 +198,7 @@ class _ListEditorScreenState extends State<ListEditorScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text('Default list', style: t.rowTitle),
-                        Text(
-                          'New notes start on this list.',
-                          style: t.caption,
-                        ),
+                        Text('New notes start on this list.', style: t.caption),
                       ],
                     ),
                   ),
@@ -209,17 +210,14 @@ class _ListEditorScreenState extends State<ListEditorScreen> {
                     onChanged: widget.list.isDefault
                         ? null
                         : (v) => setState(
-                              () => _list = _list.copyWith(isDefault: v),
-                            ),
+                            () => _list = _list.copyWith(isDefault: v),
+                          ),
                   ),
                 ],
               ),
             ),
             SizedBox(height: t.s24),
-            SectionHeader(
-              title: 'Topics',
-              trailing: '${_list.topics.length}',
-            ),
+            SectionHeader(title: 'Topics', trailing: '${_list.topics.length}'),
             SizedBox(height: t.s12),
             if (_list.overSoftLimit) ...[
               Card2(
@@ -346,7 +344,6 @@ class _TopicLine extends StatelessWidget {
       color: Colors.transparent,
       child: Tap(
         onTap: onTap,
-        label: topic.name,
         child: Container(
           padding: EdgeInsets.fromLTRB(t.s8, t.s16, t.s8, t.s16),
           decoration: BoxDecoration(
@@ -407,10 +404,12 @@ class TopicEditCard extends StatefulWidget {
 }
 
 class _TopicEditCardState extends State<TopicEditCard> {
-  late final TextEditingController _name =
-      TextEditingController(text: widget.topic.name);
-  late final TextEditingController _meaning =
-      TextEditingController(text: widget.topic.meaning);
+  late final TextEditingController _name = TextEditingController(
+    text: widget.topic.name,
+  );
+  late final TextEditingController _meaning = TextEditingController(
+    text: widget.topic.meaning,
+  );
   late TopicScope? _scope = widget.topic.scope;
 
   @override
@@ -484,7 +483,9 @@ class ScopePicker extends StatelessWidget {
   Future<void> _pick(BuildContext context, ScopeKind kind) async {
     final name = await askText(
       context,
-      title: kind == ScopeKind.person ? 'Only with which person?' : 'Only for which client?',
+      title: kind == ScopeKind.person
+          ? 'Only with which person?'
+          : 'Only for which client?',
       initial: scope?.kind == kind ? scope!.name : '',
       action: 'Use',
     );
@@ -498,49 +499,56 @@ class ScopePicker extends StatelessWidget {
     return Row(
       children: [
         Text('Use for', style: t.body.copyWith(color: t.muted)),
+        SizedBox(width: t.s12),
         const Spacer(),
-        PopupMenuButton<int>(
-          tooltip: 'Use for',
-          onSelected: (v) => switch (v) {
-            0 => onChanged(null),
-            1 => _pick(context, ScopeKind.person),
-            _ => _pick(context, ScopeKind.client),
-          },
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: 0, child: Text('Every note')),
-            PopupMenuItem(value: 1, child: Text('Only with a person…')),
-            PopupMenuItem(value: 2, child: Text('Only for a client…')),
-          ],
-          child: Container(
-            height: 40,
-            padding: EdgeInsets.symmetric(horizontal: t.s16),
-            decoration: BoxDecoration(
-              color: t.bg,
-              borderRadius: BorderRadius.circular(t.rFull),
-              border: Border.all(color: t.line),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  scope == null
-                      ? Icons.public
-                      : (scope!.kind == ScopeKind.person
-                          ? Icons.person_outline
-                          : Icons.apartment_outlined),
-                  size: 16,
-                ),
-                SizedBox(width: t.s6),
-                Text(
-                  scope?.label ?? 'Every note',
-                  style: t.secondary.copyWith(
-                    color: t.ink,
-                    fontWeight: FontWeight.w600,
+        Flexible(
+          flex: 6,
+          child: PopupMenuButton<int>(
+            tooltip: 'Use for',
+            onSelected: (v) => switch (v) {
+              0 => onChanged(null),
+              1 => _pick(context, ScopeKind.person),
+              _ => _pick(context, ScopeKind.client),
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 0, child: Text('Every note')),
+              PopupMenuItem(value: 1, child: Text('Only with a person…')),
+              PopupMenuItem(value: 2, child: Text('Only for a client…')),
+            ],
+            child: Container(
+              height: 40,
+              padding: EdgeInsets.symmetric(horizontal: t.s16),
+              decoration: BoxDecoration(
+                color: t.bg,
+                borderRadius: BorderRadius.circular(t.rFull),
+                border: Border.all(color: t.line),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    scope == null
+                        ? Icons.public
+                        : (scope!.kind == ScopeKind.person
+                              ? Icons.person_outline
+                              : Icons.apartment_outlined),
+                    size: 16,
                   ),
-                ),
-                SizedBox(width: t.s4),
-                const Icon(Icons.expand_more, size: 18),
-              ],
+                  SizedBox(width: t.s6),
+                  Flexible(
+                    child: Text(
+                      scope?.label ?? 'Every note',
+                      overflow: TextOverflow.ellipsis,
+                      style: t.secondary.copyWith(
+                        color: t.ink,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: t.s4),
+                  const Icon(Icons.expand_more, size: 18),
+                ],
+              ),
             ),
           ),
         ),
