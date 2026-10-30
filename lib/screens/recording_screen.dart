@@ -16,13 +16,13 @@ class RecordingScreen extends StatefulWidget {
   const RecordingScreen({
     super.key,
     required this.list,
-    this.lockedClient,
+    this.lock,
     this.finishAfter,
     this.completesTask,
   });
 
   final TalkingPointList? list;
-  final String? lockedClient;
+  final NoteLock? lock;
   final int? completesTask;
   final Future<void> Function()? finishAfter;
 
@@ -48,7 +48,8 @@ class _RecordingScreenState extends State<RecordingScreen> {
       list: widget.list,
       writer: services.noteWriter,
       readPulled: services.readPulled,
-      lockedClient: widget.lockedClient,
+      lock: widget.lock,
+      directory: services.directory,
       completesTask: widget.completesTask,
       control: _control,
       now: services.now,

@@ -8,8 +8,10 @@ import 'package:field_note_capture/model_readiness.dart';
 import 'package:field_note_capture/note_book.dart';
 import 'package:field_note_capture/note_playback.dart';
 import 'package:field_note_capture/phone_access.dart';
+import 'package:field_note_capture/phone_contacts.dart';
 import 'package:field_note_capture/profile.dart';
 import 'package:field_note_capture/screens/app_root.dart';
+import 'package:field_note_capture/screens/contact_sync.dart';
 import 'package:field_note_capture/screens/home_shell.dart';
 import 'package:field_note_capture/screens/profile_parts.dart';
 import 'package:field_note_capture/screens/settings_screen.dart';
@@ -34,13 +36,6 @@ class _Here implements Whereabouts {
     return spot;
   }
 
-  @override
-  Future<bool> directions({
-    required String name,
-    MapSpot? spot,
-    String address = '',
-  }) async =>
-      false;
 }
 
 void main() {
@@ -66,6 +61,7 @@ void main() {
         playback: NotePlayback(h.audio),
         askMic: () async => h.mic,
         topicWriter: FakeTopicWriter(),
+        directory: h.directory,
         files: h.files,
         cloud: h.cloud,
         access: h.access,
@@ -209,6 +205,7 @@ void main() {
       expect(profile.startLabel, 'Home');
       expect(profile.hasStartSpot, isFalse);
       expect(where.asks, isEmpty);
+      expect(h.places.looked, isEmpty);
     });
 
     testWidgets('work hours open a start and end picker', (tester) async {
@@ -306,6 +303,37 @@ void main() {
       h.access.answers[Access.contacts] = AccessState.allowed;
       await tapText(tester, 'Try again');
       expect(find.text('Sync contacts'), findsOneWidget);
+    });
+
+    testWidgets('Sync contacts runs the contact sync, then goes on to the calendar',
+        (tester) async {
+      await show(tester, SetupFlow(onDone: () {}));
+      await throughName(tester);
+      await tapText(tester, 'Continue');
+      await tapText(tester, 'Allow all');
+      await tapText(tester, 'Continue');
+      await tapText(tester, 'Later');
+      await tapText(tester, 'Sync contacts');
+      expect(find.byType(ContactSync), findsOneWidget);
+      expect(find.text('Who do you work with?'), findsOneWidget);
+      tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+      await settle(tester);
+      expect(find.byType(ContactSync), findsNothing);
+      expect(find.text('Which calendar gets your visits?'), findsOneWidget);
+    });
+
+    testWidgets('a typed street address gets a map position from the lookup',
+        (tester) async {
+      h.places.addresses['12 Elm St, Moline'] =
+          const MapSpot(lat: 41.5, lng: -90.5, source: SpotSource.lookup);
+      await show(tester, SetupFlow(onDone: () {}));
+      await throughName(tester);
+      await tester.enterText(find.byKey(const Key('setup-start')), '12 Elm St, Moline');
+      await tester.pump();
+      await tapText(tester, 'Continue');
+      expect(h.places.looked, ['12 Elm St, Moline']);
+      final start = (await tester.runAsync(h.archive.remembered.startPlace))!;
+      expect((start.lat, start.lng, start.label), (41.5, -90.5, '12 Elm St, Moline'));
     });
 
     testWidgets('calendar off on the calendar step shows its off state', (tester) async {
@@ -423,15 +451,41 @@ void main() {
       expect(find.text('Personal · synced'), findsOneWidget);
     });
 
-    testWidgets('denied contacts can be retried from Settings', (tester) async {
+    testWidgets('denied contacts show one retry, in the Contacts section', (tester) async {
       h.access.states.updateAll((_, _) => AccessState.allowed);
       h.access.states[Access.contacts] = AccessState.denied;
+      h.contacts.state = ContactsAccess.denied;
       await openSettings(tester);
-      final off = find.byKey(const ValueKey('access-off-contacts'));
+      final retry = find.byKey(const Key('settings-contacts-retry'));
+      await tester.scrollUntilVisible(retry, 200, scrollable: find.byType(Scrollable).first);
+      expect(find.byKey(const ValueKey('access-off-contacts')), findsNothing);
+      await tester.ensureVisible(retry);
+      await tester.pump();
+      await tester.tap(retry);
+      await settle(tester);
+      expect(h.contacts.asked, 1);
+      expect(retry, findsNothing);
+    });
+
+    testWidgets('denied location can be retried from Settings', (tester) async {
+      h.access.states.updateAll((_, _) => AccessState.allowed);
+      h.access.states[Access.location] = AccessState.denied;
+      await openSettings(tester);
+      final off = find.byKey(const ValueKey('access-off-location'));
       await tester.scrollUntilVisible(off, 200, scrollable: find.byType(Scrollable).first);
       await tapIn(tester, off, 'Try again');
-      expect(h.access.asked, [Access.contacts]);
+      expect(h.access.asked, [Access.location]);
       expect(off, findsNothing);
+    });
+
+    testWidgets('Settings lists contacts add and push under Calendar', (tester) async {
+      await openSettings(tester);
+      final add = find.byKey(const Key('settings-contacts-add'));
+      await tester.scrollUntilVisible(add, 200, scrollable: find.byType(Scrollable).first);
+      expect(find.text('Add from phone contacts'), findsOneWidget);
+      expect(find.text('Push to phone contacts'), findsOneWidget);
+      final y = tester.getTopLeft(add).dy;
+      expect(tester.getTopLeft(find.byKey(const Key('calendar-choice'))).dy, lessThan(y));
     });
 
     testWidgets('blocked location opens the phone settings from Settings', (tester) async {

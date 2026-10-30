@@ -1,10 +1,18 @@
 import 'package:flutter/material.dart';
 
+import '../app_services.dart';
 import '../design_tokens.dart';
 import '../profile.dart';
+import '../remembered.dart';
 import '../tasks.dart';
 import '../widgets/parts.dart';
 import '../your_day.dart';
+
+Future<StartPlace?> findStart(AppServices services, String label) async {
+  if (!label.contains(RegExp(r'\d'))) return null;
+  final spot = await services.directory.places.lookup(label.trim());
+  return spot == null ? null : StartPlace(lat: spot.lat, lng: spot.lng);
+}
 
 String hoursText(WorkHours hours) =>
     '${clockText(hours.start)} – ${clockText(hours.end)}';

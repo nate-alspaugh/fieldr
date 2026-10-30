@@ -89,21 +89,10 @@ class FakeWhereabouts implements Whereabouts {
 
   MapSpot? spot;
   int asks = 0;
-  final List<({String name, MapSpot? spot, String address})> opened = [];
 
   @override
   Future<MapSpot?> here({bool ask = false}) async {
     if (ask) asks++;
     return spot;
-  }
-
-  @override
-  Future<bool> directions({
-    required String name,
-    MapSpot? spot,
-    String address = '',
-  }) async {
-    opened.add((name: name, spot: spot, address: address));
-    return spot != null || address.isNotEmpty;
   }
 }

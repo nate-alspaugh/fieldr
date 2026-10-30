@@ -4,6 +4,7 @@ import '../app_services.dart';
 import '../app_theme.dart';
 import '../design_tokens.dart';
 import '../directory.dart';
+import '../hand_off.dart';
 import '../nearest_order.dart';
 import '../note_models.dart';
 import '../task_store.dart';
@@ -135,11 +136,12 @@ class _YourDayScreenState extends State<YourDayScreen> {
 
   Future<void> _directions(PulledTask task) async {
     final place = _places[task.id];
-    final opened = await _services!.whereabouts.directions(
+    final uri = HandOff.directions(
       name: _title(task),
       spot: place?.spot,
       address: place?.address ?? '',
     );
+    final opened = uri != null && await _services!.openUri(uri);
     if (!opened && mounted) {
       showToast(context, 'No address for this visit yet.');
     }
@@ -173,7 +175,7 @@ class _YourDayScreenState extends State<YourDayScreen> {
   Future<void> _open(PulledTask task) async {
     await Navigator.of(
       context,
-    ).push(fieldrRoute<void>((_) => TaskPage(taskId: task.id!)));
+    ).push(fieldrRoute<void>((_) => taskPageFor(task)));
   }
 
   Future<void> _tick(PulledTask task) async {

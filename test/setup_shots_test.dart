@@ -47,13 +47,6 @@ class _Here implements Whereabouts {
   Future<MapSpot?> here({bool ask = false}) async =>
       const MapSpot(lat: 41.5, lng: -90.6, source: SpotSource.visit);
 
-  @override
-  Future<bool> directions({
-    required String name,
-    MapSpot? spot,
-    String address = '',
-  }) async =>
-      false;
 }
 
 void main() {
@@ -76,6 +69,7 @@ void main() {
         playback: NotePlayback(h.audio),
         askMic: () async => h.mic,
         topicWriter: FakeTopicWriter(),
+        directory: h.directory,
         files: h.files,
         cloud: h.cloud,
         access: h.access,

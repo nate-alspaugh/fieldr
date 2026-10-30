@@ -289,8 +289,8 @@ class PulledTask {
   final TaskKind kind;
   final bool checkOnIt;
   final String? person;
-  final int? personId;
-  final int? businessId;
+  int? personId;
+  int? businessId;
   final DateTime day;
   final TimeBucket bucket;
   final ClockTime? at;
@@ -500,6 +500,7 @@ class TaskDesk {
       checkOnIt: line.checkOnIt,
       person: person?.name ?? (line.person.isEmpty ? null : line.person),
       personId: person?.id,
+      businessId: person?.businessId,
       day: pick.date ?? ask.calendar.today,
       bucket: time.bucket,
       at: time.at,

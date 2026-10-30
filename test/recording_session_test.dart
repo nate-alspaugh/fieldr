@@ -41,7 +41,7 @@ void main() {
         book: h.book,
         list: on,
         readPulled: pulled ?? (_) => const [],
-        lockedClient: client,
+        lock: client == null ? null : NoteLock(name: client),
       );
 
   test('topics tick live with their quote and spoken time', () async {

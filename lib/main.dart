@@ -16,6 +16,8 @@ import 'checklist_store.dart';
 import 'cloud_backup.dart';
 import 'dev_auto_notes.dart';
 import 'diag_log.dart';
+import 'directory_book.dart';
+import 'directory_rules.dart';
 import 'engine_choice.dart';
 import 'entry_archive.dart';
 import 'entry_screen.dart';
@@ -30,8 +32,11 @@ import 'note_writers.dart';
 import 'people.dart';
 import 'phone_access.dart';
 import 'phone_calendar.dart';
+import 'phone_contacts.dart';
+import 'places.dart';
 import 'screens/app_root.dart';
 import 'sherpa_transcriber.dart';
+import 'task_drafts.dart';
 import 'transcriber.dart';
 import 'visit_calendar.dart';
 import 'whereabouts.dart';
@@ -55,7 +60,12 @@ Future<void> main() async {
   final services = await _services();
   final navigator = GlobalKey<NavigatorState>();
   final speech = services.speech;
-  if (DevAutoNotes.enabled) await services.book.markSetupDone();
+  if (DevAutoNotes.enabled) {
+    await services.book.markSetupDone();
+    if (DevAutoNotes.repName.isNotEmpty) {
+      await services.book.setRepName(DevAutoNotes.repName);
+    }
+  }
   runApp(FieldrApp(services: services, navigator: navigator));
   if (DevAutoNotes.enabled && speech is FeedTranscriber) {
     unawaited(
@@ -83,12 +93,47 @@ Future<void> _seedDevDirectory() async {
     final archive = await EntryArchive.forApp();
     final file = File('${archive.root.path}/dev-directory.json');
     if (!file.existsSync()) return;
-    final people = [
+    if ((await archive.directory.people()).isNotEmpty) return;
+    final rows = [
       for (final json in jsonDecode(file.readAsStringSync()) as List)
         Person.fromJson(json as Map<String, dynamic>),
     ];
-    final added = await archive.directory.seedPeople(people);
-    DiagLog.line('FNPEOPLE dev seed added=$added of ${people.length}');
+    final directory = DirectoryBook(book: NoteBook(archive));
+    final incoming = [
+      for (final p in rows)
+        IncomingContact(
+          card: ContactCard(
+            name: p.name,
+            company: p.teammate ? '' : p.company,
+            phone: p.phone,
+            email: p.email,
+          ),
+        ),
+    ];
+    final customers = [
+      for (final (i, p) in rows.indexed)
+        if (!p.teammate) incoming[i],
+    ];
+    final done = await directory.bringIn(SyncChoices(
+      picked: incoming,
+      team: [
+        for (final (i, p) in rows.indexed)
+          if (p.teammate) incoming[i],
+      ],
+      businesses: BusinessSpotter.spot(customers).businesses,
+      origin: PersonOrigin.seed,
+    ));
+    for (final (i, p) in rows.indexed) {
+      if (!p.takesOrders) continue;
+      final saved = (await archive.directory.people())
+          .firstWhere((s) => s.name == p.name && s.teammate);
+      await archive.directory.savePerson(saved.copyWith(takesOrders: true));
+      DiagLog.line('FNPEOPLE dev seed takes orders ${incoming[i].card.name}');
+    }
+    DiagLog.line(
+      'FNPEOPLE dev seed businesses=${done.businesses} '
+      'contacts=${done.contacts} team=${done.teammates} of ${rows.length}',
+    );
   } catch (e) {
     DiagLog.line('FNPEOPLE dev seed failed: $e');
   }
@@ -136,10 +181,27 @@ Future<AppServices> _services() async {
     askMic: _askMic,
     noteWriter: GemmaNoteWriter(judge),
     topicWriter: GemmaTopicWriter(model, judge),
+    directory: DirectoryBook(
+      book: book,
+      contacts: await _phoneContacts(),
+      places: DevicePlaces(lookupOff: _noLookup, gpsOff: Platform.isMacOS),
+    ),
+    drafts: GemmaDraftWriter(model, judge),
     whereabouts: const PhoneWhereabouts(),
     access: const PermissionPhoneAccess(),
     calendar: calendar,
   );
+}
+
+const bool _noLookup = bool.fromEnvironment('FN_NO_LOOKUP');
+
+Future<PhoneContacts> _phoneContacts() async {
+  final dev = File(
+    '${(await AppPaths.files()).path}/${DevPhoneContacts.fileName}',
+  );
+  if (dev.existsSync()) return DevPhoneContacts(dev);
+  if (Platform.isAndroid || Platform.isIOS) return const DevicePhoneContacts();
+  return const NoPhoneContacts();
 }
 
 const String _devCalendarName = String.fromEnvironment('FN_CALENDAR');

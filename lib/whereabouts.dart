@@ -1,19 +1,12 @@
 import 'dart:io';
 
 import 'package:geolocator/geolocator.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'diag_log.dart';
 import 'directory.dart';
 
 abstract class Whereabouts {
   Future<MapSpot?> here({bool ask = false});
-
-  Future<bool> directions({
-    required String name,
-    MapSpot? spot,
-    String address = '',
-  });
 }
 
 class NoWhereabouts implements Whereabouts {
@@ -21,14 +14,6 @@ class NoWhereabouts implements Whereabouts {
 
   @override
   Future<MapSpot?> here({bool ask = false}) async => null;
-
-  @override
-  Future<bool> directions({
-    required String name,
-    MapSpot? spot,
-    String address = '',
-  }) async =>
-      false;
 }
 
 class PhoneWhereabouts implements Whereabouts {
@@ -64,35 +49,6 @@ class PhoneWhereabouts implements Whereabouts {
     } catch (e) {
       DiagLog.line('FNWHERE no position: $e');
       return null;
-    }
-  }
-
-  static Uri mapsLink({required String name, MapSpot? spot, String address = ''}) {
-    final where = spot == null ? address : '${spot.lat},${spot.lng}';
-    if (Platform.isIOS) {
-      return Uri.https('maps.apple.com', '/', {'daddr': where, 'q': name});
-    }
-    return spot == null
-        ? Uri.parse('geo:0,0?q=${Uri.encodeComponent(address)}')
-        : Uri.parse('geo:${spot.lat},${spot.lng}?q='
-            '${spot.lat},${spot.lng}(${Uri.encodeComponent(name)})');
-  }
-
-  @override
-  Future<bool> directions({
-    required String name,
-    MapSpot? spot,
-    String address = '',
-  }) async {
-    if (spot == null && address.trim().isEmpty) return false;
-    try {
-      return await launchUrl(
-        mapsLink(name: name, spot: spot, address: address.trim()),
-        mode: LaunchMode.externalApplication,
-      );
-    } catch (e) {
-      DiagLog.line('FNWHERE maps failed: $e');
-      return false;
     }
   }
 }

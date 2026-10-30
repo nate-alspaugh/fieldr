@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../app_services.dart';
 import '../app_theme.dart';
 import '../design_tokens.dart';
+import '../phone_contacts.dart';
 import '../widgets/parts.dart';
 import '../phone_access.dart';
 import '../profile.dart';
@@ -12,7 +13,9 @@ import '../remembered.dart';
 import 'access_parts.dart';
 import 'backup_actions.dart';
 import 'calendar_choice.dart';
+import 'contact_sync.dart';
 import 'profile_parts.dart';
+import 'push_sheet.dart';
 
 class SettingsAvatar extends StatefulWidget {
   const SettingsAvatar({super.key, this.size = 48});
@@ -88,6 +91,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   int? _bytes;
   DateTime? _lastBackup;
   bool? _cloudOn;
+  ContactsAccess? _contacts;
   String? _error;
 
   @override
@@ -123,10 +127,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final bytes = await s.book.storedBytes();
       final last = await s.book.lastBackup();
       final cloud = s.cloud.offered ? await s.cloud.isOn() : false;
+      final contacts = await s.directory.access();
       if (!mounted) return;
       setState(() {
         _profile = profile;
         _access = access;
+        _contacts = contacts;
         _bytes = bytes;
         _lastBackup = last;
         _cloudOn = cloud;
@@ -162,7 +168,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
     if (picked == null) return;
     try {
-      await _services!.book.setStart(picked.$1, spot: picked.$2);
+      final s = _services!;
+      await s.book.setStart(
+        picked.$1,
+        spot: picked.$2 ?? await findStart(s, picked.$1),
+      );
     } catch (e) {
       if (mounted) showToast(context, 'That couldn’t be saved. Try again.');
     }
@@ -181,6 +191,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     final state = await phone.ask(access);
     if (mounted) setState(() => _access = {..._access, access: state});
+  }
+
+  Future<void> _addFromPhone() async {
+    final directory = _services!.directory;
+    var access = await directory.access();
+    if (access != ContactsAccess.granted) access = await directory.askAccess();
+    if (!mounted) return;
+    setState(() => _contacts = access);
+    if (access != ContactsAccess.granted) {
+      showToast(context, 'Contacts are off for fieldr.');
+      return;
+    }
+    await Navigator.of(context).push(
+      fieldrRoute<void>((_) => const ContactSync(), fullscreen: true),
+    );
+  }
+
+  Future<void> _retryContacts() async {
+    final directory = _services!.directory;
+    if (_contacts == ContactsAccess.blocked) {
+      await directory.contacts.openSettings();
+    } else {
+      await directory.askAccess();
+    }
+    await _load();
   }
 
   String get _cloudName => Platform.isIOS ? 'iCloud' : 'Google';
@@ -280,6 +315,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: const CalendarChoiceRow(last: true),
               ),
               SizedBox(height: t.s32),
+              const SectionHeader(title: 'Contacts'),
+              SizedBox(height: t.s12),
+              Card2(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    _Row(
+                      key: const Key('settings-contacts-add'),
+                      icon: Icons.sync,
+                      title: 'Add from phone contacts',
+                      body: 'Bring in people who aren’t in your Directory yet.',
+                      onTap: _addFromPhone,
+                    ),
+                    Divider(height: t.hairline, thickness: t.hairline, color: t.line),
+                    _Row(
+                      key: const Key('settings-contacts-push'),
+                      icon: Icons.ios_share,
+                      title: 'Push to phone contacts',
+                      body: 'See what’s new or changed here, then send it to your phone.',
+                      onTap: () => showPushSheet(context),
+                    ),
+                    if (_contacts != ContactsAccess.granted) ...[
+                      Divider(height: t.hairline, thickness: t.hairline, color: t.line),
+                      _Row(
+                        key: const Key('settings-contacts-retry'),
+                        icon: Icons.refresh,
+                        title: 'Retry contact access',
+                        body: _contacts == ContactsAccess.blocked
+                            ? 'Contacts are off for fieldr. Opens your phone’s settings.'
+                            : 'Contacts are off for fieldr. Ask again.',
+                        onTap: _retryContacts,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              SizedBox(height: t.s32),
               const SectionHeader(title: 'Phone access'),
               SizedBox(height: t.s12),
               Card2(
@@ -294,7 +366,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
               for (final a in Access.values)
-                if (!(_access[a] ?? AccessState.allowed).settled) ...[
+                if (a != Access.contacts &&
+                    !(_access[a] ?? AccessState.allowed).settled) ...[
                   SizedBox(height: t.s12),
                   AccessOff(
                     access: a,

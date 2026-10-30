@@ -20,6 +20,7 @@ void main() {
   late FakePhoneCalendar phone;
   late FakeWhereabouts where;
   late CalendarSync sync;
+  late List<Uri> opened;
   const here = MapSpot(lat: 41.0, lng: -87.0, source: SpotSource.visit);
   final oakwoodSpot =
       MapSpot(lat: 41.02, lng: -87.0, source: SpotSource.lookup);
@@ -29,6 +30,7 @@ void main() {
     phone = FakePhoneCalendar();
     where = FakeWhereabouts(here);
     sync = CalendarSync(book: h.book, phone: phone, now: () => h.now);
+    opened = [];
   });
 
   tearDown(() async {
@@ -46,6 +48,10 @@ void main() {
         topicWriter: FakeTopicWriter(),
         whereabouts: where,
         calendar: sync,
+        openUri: (uri) async {
+          opened.add(uri);
+          return true;
+        },
         now: () => h.now,
       );
 
@@ -237,11 +243,10 @@ void main() {
     await tester.tap(find.byKey(const Key('up-next-directions')));
     await settle(tester);
 
-    final opened = where.opened.single;
-    expect(opened.name, 'Oakwood Aggregates');
-    expect(opened.spot, isNotNull);
-    expect(opened.spot!.lat, oakwoodSpot.lat);
-    expect(opened.address, '88 Oak St');
+    final maps = opened.single;
+    expect(maps.scheme, 'geo');
+    expect(maps.path, '${oakwoodSpot.lat},${oakwoodSpot.lng}');
+    expect(maps.queryParameters['q'], contains('Oakwood Aggregates'));
   });
 
   testWidgets('a visit deleted in the phone calendar leaves Your Day, and Undo '

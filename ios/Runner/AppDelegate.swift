@@ -226,6 +226,7 @@ final class BackupFilePicker: NSObject, UIDocumentPickerDelegate {
     return top
   }
 }
+
 final class PhoneCalendar {
   private let store = EKEventStore()
 

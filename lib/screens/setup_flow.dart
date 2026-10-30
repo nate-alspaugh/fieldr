@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 
 import '../app_services.dart';
+import '../app_theme.dart';
 import '../design_tokens.dart';
 import '../note_book.dart';
 import '../phone_access.dart';
+import '../phone_contacts.dart';
 import '../profile.dart';
 import '../remembered.dart';
 import '../widgets/parts.dart';
 import 'access_parts.dart';
 import 'calendar_choice.dart';
+import 'contact_sync.dart';
 import 'profile_parts.dart';
 
 enum SetupStep { welcome, name, work, access, download, contacts, calendar }
@@ -143,15 +146,19 @@ class _SetupFlowState extends State<SetupFlow> {
   }
 
   Future<void> _saveWork() async {
-    final book = Services.of(context).book;
+    final services = Services.of(context);
+    final book = services.book;
     final profile = await book.profile();
     await book.saveProfile(
       profile.copyWith(workDomain: _domain.text, hours: _hours),
     );
     if (_spot != null || _start.text.trim() != profile.startLabel) {
-      await book.setStart(_start.text, spot: _spot);
+      await book.setStart(
+        _start.text,
+        spot: _spot ?? await findStart(services, _start.text),
+      );
     }
-    _next();
+    if (mounted) _next();
   }
 
   Future<void> _askAll() async {
@@ -188,11 +195,23 @@ class _SetupFlowState extends State<SetupFlow> {
   }
 
   Future<void> _syncContacts() async {
+    final directory = Services.of(context).directory;
     setState(() => _syncing = true);
-    await Future<void>.value();
+    var access = await directory.access();
+    if (access != ContactsAccess.granted) access = await directory.askAccess();
     if (!mounted) return;
     setState(() => _syncing = false);
-    _next();
+    if (access != ContactsAccess.granted) {
+      await _readAccess();
+      return;
+    }
+    await Navigator.of(context).push(
+      fieldrRoute<void>(
+        (_) => const ContactSync(doneLabel: 'Continue setup'),
+        fullscreen: true,
+      ),
+    );
+    if (mounted) _next();
   }
 
   Future<void> _finish() async {

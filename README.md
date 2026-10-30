@@ -25,19 +25,20 @@ First launch shows the welcome, then six setup steps:
 
 1. Your name and sign-off (the sign-off starts as your first name).
 2. Work email (only its domain is kept, to spot teammates), where your day starts
-   (typed, or "Use where I am now"), and work hours.
+   (typed, or "Use where I am now"; a typed street address gets its map position from
+   the phone's address lookup), and work hours.
 3. One screen that asks for the microphone, contacts, calendar, location and
    notifications together. Each one that is off shows what stops working, with
    Try again, or Open settings once the phone stops asking.
 4. "Download now on Wi-Fi?". The speech model and Gemma 4 E2B (about 2.6 GB) download
    in the background; Record shows "Getting ready… NN%" until they are in. After
    that, fully offline.
-5. Contact sync.
+5. Contact sync (the Directory's sync flow; "Skip for now" leaves it for later).
 6. The calendar for visits.
 
-Tap the avatar on Your Day for Settings: profile, calendar, phone access (each
-permission's state, with the same Try again or Open settings), backup and phone cloud
-backup.
+Tap the avatar on Your Day for Settings: profile, calendar, contacts (add from or push
+to the phone's contacts, retry contact access), phone access (each permission's state,
+with the same Try again or Open settings), backup and phone cloud backup.
 
 ## Dev builds
 
@@ -48,6 +49,8 @@ backup.
 | `FN_MAC_REPLAYS=<n>` | the Mac replay run below |
 | `FN_FEED_WAV=<file>` | Record streams `<files>/<file>` (a copy of a saved clip) in place of the mic, for emulators whose mic hears nothing. Pause does nothing in this mode |
 | `FN_AUTO_NOTES=<a.wav,b.wav>` | skips setup, then records one note per listed clip copy in `<files>` on the default list through the real Recording and Summary screens, waits for the summary, and holds it `FN_AUTO_HOLD_SECONDS` (default 15). Logs the day and section each of the note's tasks landed on (`FNDAY`). Quits after the last one on a Mac |
+| `FN_AUTO_PAGES=true` | with `FN_AUTO_NOTES`: after each note, opens the page of each of its call, message and order tasks, waits for the AI draft, and logs it (`FNPAGE`) |
+| `FN_REP_NAME=<name>` | with `FN_AUTO_NOTES`: sets the rep's name that drafts are signed with |
 | `FN_CALENDAR=<name>` | on start, if no calendar is chosen yet and calendar access is already granted, picks the phone calendar with that name for visits. For test runs that skip setup |
 | `FN_WRONG_WEEKDAY=true` | with `FN_AUTO_NOTES`: shifts the weekday of every day the AI names by one, to show the app's weekday check flag it ("Check the day") |
 
@@ -64,8 +67,11 @@ With `FN_MAC_REPLAYS` set, the app runs Set up, copy-imports `last-entry.wav` as
 saved note (once per distinct file), replays that note that many times, writes
 `fieldr.log`, and quits. `--dart-define=FN_DB_FILE=<name>.db` gives a test session its
 own database (notes, tasks, people), so earlier sessions' tasks are not offered to the AI.
-A `dev-directory.json` in the app folder seeds the people list once, until the
-Directory exists. Its files live in
+A `dev-directory.json` in the app folder seeds an empty Directory once, through the
+same business spotting as a contact sync. A `dev-phone-contacts.json` there stands in
+for the phone's contacts (read and pushed to), so a Mac run never touches the Mac's
+own Contacts. `--dart-define=FN_NO_LOOKUP=true` turns off the online address lookup.
+Its files live in
 `~/Library/Containers/com.fieldnote.fieldNoteCapture/Data/Library/Application Support/com.fieldnote.fieldNoteCapture/`.
 Put a copy of `gemma-4-E2B-it.litertlm` and a copy of the clip (as `last-entry.wav`)
 there first. The Mac build never downloads the AI model.
@@ -119,7 +125,8 @@ lib/
 ├── screens/                    splash, setup, Settings, the 4 tabs, Your Day, Add to Your
 │                               Day, Pick a Day, Nearest first, calendar choice,
 │                               task pages, New Note, Recording, Summary,
-│                               transcript, Entries, lists, topic by voice
+│                               transcript, Entries, lists, topic by voice,
+│                               Directory, sync and CSV import, client and contact
 ├── widgets/parts.dart          the design's shared parts (rows, buttons, sheets)
 ├── app_services.dart           what every screen reads (store, speech, engine, player)
 ├── profile.dart                name, sign-off, work domain, start, work hours
@@ -131,7 +138,8 @@ lib/
 ├── note_writers.dart           summary and title writer; topic-by-voice writer
 ├── live_tasks.dart             tasks during a note: when to ask, Pulled so far, save
 ├── judge_gate.dart             one AI turn at a time across checks and writers
-├── dev_auto_notes.dart         dev only: replays clip copies through the screens
+├── dev_auto_notes.dart         dev only: replays clip copies through the screens,
+│                               then opens each task page (FN_AUTO_PAGES)
 ├── note_playback.dart          plays a note's audio from any moment
 ├── transcript_edits.dart       a fixed line re-checks the topics and items it proved
 ├── topic_voice.dart            say a topic, get a name and meaning
@@ -148,7 +156,14 @@ lib/
 ├── directory_store.dart        people, businesses and note links in the database
 ├── remembered.dart             facts worth remembering, client tips, brief times
 ├── remembered_store.dart       facts, tips, brief times and seen briefs in the database
+├── directory_rules.dart        business spotting, push diff, CSV columns, Pinned
+├── directory_book.dart         contacts in and out, places, someone new, companies
+├── phone_contacts.dart         the phone's contacts (and the dev stand-in file)
+├── places.dart                 online address lookup first, then GPS or a pin
 ├── task_store.dart             tasks and their source notes in the database
+├── task_drafts.dart            task-page drafts: prompts, tone rewrites, order
+│                               fields kept only when said, word-by-word writing
+├── hand_off.dart               opens the dialer, Messages, Mail or Maps
 ├── your_day.dart               a day's sections (Up next, Later, Anytime, Done,
 │                               Overdue), row wording, getting-started steps
 ├── visit_calendar.dart         phone calendars, events and their times, links
@@ -157,7 +172,7 @@ lib/
 ├── phone_calendar.dart         the phone's calendar (Android and iPhone)
 ├── nearest_order.dart          Nearest first: order, new times, miles saved
 ├── visit_places.dart           a visit's business, address and map position
-├── whereabouts.dart            where the phone is; Directions in the Maps app
+├── whereabouts.dart            where the phone is, for miles and Nearest first
 ├── say_a_task.dart             "Hold and say it": one sentence through the task check
 ├── engine_choice.dart          which engine the app runs
 ├── judge_model.dart            loads Gemma 4 E2B on the device

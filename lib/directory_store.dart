@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 
 import 'directory.dart';
+import 'directory_rules.dart';
 import 'people.dart';
+import 'tasks.dart';
 
 class DirectoryStore {
   DirectoryStore(this._db);
@@ -242,6 +244,46 @@ class DirectoryStore {
             where: 'id = ?', whereArgs: [businessId]);
       });
 
+  Future<Person> adopt(Person p, {Heard? heard}) async {
+    final key = BusinessSpotter.companyKey(p.company);
+    var at = key.isEmpty
+        ? null
+        : (await businesses())
+            .where((b) => BusinessSpotter.companyKey(b.name) == key)
+            .firstOrNull;
+    if (at == null && key.isNotEmpty) {
+      at = await business(await saveBusiness(Business(
+        name: p.company.trim(),
+        address: p.address,
+        emailDomain: BusinessSpotter.workDomainOf(p.email),
+        origin: BusinessOrigin.note,
+        originNote: heard?.noteId,
+        createdAt: DateTime.now(),
+      )));
+    }
+    final adopted = Person(
+      name: p.name,
+      company: at?.name ?? p.company,
+      role: p.role,
+      phone: p.phone,
+      email: p.email,
+      address: p.address,
+      businessId: at?.id,
+      phoneContactId: p.phoneContactId,
+      pushed: p.pushed,
+      origin: PersonOrigin.phone,
+      heard: heard,
+    );
+    return (await person(await savePerson(adopted)))!;
+  }
+
+  Future<void> linkTasks(String noteId, List<PulledTask> tasks) async {
+    for (final t in tasks) {
+      if (t.personId != null) await linkNote(noteId, personId: t.personId);
+      if (t.businessId != null) await linkNote(noteId, businessId: t.businessId);
+    }
+  }
+
   Future<void> linkNote(String noteId, {int? personId, int? businessId}) =>
       _db.insert(
         'note_links',
@@ -260,6 +302,14 @@ class DirectoryStore {
             [personId ?? businessId]))
           row['note_id']! as String,
       ];
+
+  Future<Business?> businessOfNote(String noteId) async {
+    final rows = await _db.rawQuery(
+        'SELECT b.* FROM note_links l JOIN businesses b ON b.id = l.business_id '
+        'WHERE l.note_id = ? ORDER BY b.id LIMIT 1',
+        [noteId]);
+    return rows.isEmpty ? null : _business(rows.single);
+  }
 
   static const String _visitNotes = "SELECT note_id FROM note_meta "
       "WHERE kind = 'visit' AND deleted_at IS NULL";

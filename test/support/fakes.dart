@@ -14,6 +14,9 @@ import 'package:field_note_capture/backups.dart';
 import 'package:field_note_capture/cloud_backup.dart';
 import 'package:field_note_capture/coverage_checklist.dart';
 import 'package:field_note_capture/coverage_engine.dart';
+import 'package:field_note_capture/directory.dart';
+import 'package:field_note_capture/directory_book.dart';
+import 'package:field_note_capture/directory_rules.dart';
 import 'package:field_note_capture/entry_archive.dart';
 import 'package:field_note_capture/model_readiness.dart';
 import 'package:field_note_capture/note_book.dart';
@@ -21,7 +24,11 @@ import 'package:field_note_capture/note_models.dart';
 import 'package:field_note_capture/note_playback.dart';
 import 'package:field_note_capture/note_writers.dart';
 import 'package:field_note_capture/phone_access.dart';
+import 'package:field_note_capture/people.dart';
+import 'package:field_note_capture/phone_contacts.dart';
+import 'package:field_note_capture/places.dart';
 import 'package:field_note_capture/spoken_timeline.dart';
+import 'package:field_note_capture/task_drafts.dart';
 import 'package:field_note_capture/tasks.dart';
 import 'package:field_note_capture/transcriber.dart';
 
@@ -324,6 +331,42 @@ class FakePhoneAccess implements PhoneAccess {
   Future<void> openSettings() async => openedSettings++;
 }
 
+class FakeDraftWriter implements DraftWriter {
+  FakeDraftWriter(this.reply);
+
+  String Function(String prompt) reply;
+  @override
+  bool ready = true;
+  final List<String> prompts = [];
+  final List<String> seen = [];
+  Completer<void>? hold;
+  int holdAfterWords = 1;
+
+  @override
+  Future<String> write(
+    String prompt, {
+    required int maxTokens,
+    required void Function(String soFar) onText,
+  }) async {
+    prompts.add(prompt);
+    final text = reply(prompt);
+    final pieces = RegExp(r'\S+\s*').allMatches(text).map((m) => m[0]!);
+    var soFar = '';
+    for (final (i, piece) in pieces.indexed) {
+      soFar += piece;
+      seen.add(soFar);
+      onText(soFar);
+      final wait = hold;
+      if (wait != null && i + 1 == holdAfterWords) {
+        hold = null;
+        await wait.future;
+      }
+      await Future<void>.delayed(Duration.zero);
+    }
+    return text;
+  }
+}
+
 class Harness {
   Harness._(this.home, this.archive, this.book);
 
@@ -344,6 +387,17 @@ class Harness {
   );
   final DateTime now = DateTime(2026, 10, 29, 10, 40);
   List<PulledItem> Function(CheckResult) readPulled = noPulledItems;
+  final FakePhoneContacts contacts = FakePhoneContacts();
+  final FakePlaces places = FakePlaces();
+  late final DirectoryBook directory = DirectoryBook(
+    book: book,
+    contacts: contacts,
+    places: places,
+    now: () => now,
+  );
+  DraftWriter drafts = const NoDraftWriter();
+  final List<Uri> opened = [];
+  bool opens = true;
 
   static bool _ffi = false;
 
@@ -378,9 +432,15 @@ class Harness {
         askMic: () async => mic,
         topicWriter: FakeTopicWriter(),
         readPulled: (r) => readPulled(r),
+        directory: directory,
         files: files,
         cloud: cloud,
         access: access,
+        drafts: drafts,
+        openUri: (uri) async {
+          opened.add(uri);
+          return opens;
+        },
         now: () => now,
       );
 
@@ -477,3 +537,56 @@ const PulledItem sampleVisit = PulledItem(
   atMs: 154000,
   fields: {'date': 'Thu, Nov 12', 'time': '10:00 AM'},
 );
+
+class FakePhoneContacts implements PhoneContacts {
+  FakePhoneContacts([List<IncomingContact>? contacts])
+      : contacts = contacts ?? [];
+
+  final List<IncomingContact> contacts;
+  ContactsAccess state = ContactsAccess.granted;
+  ContactsAccess afterAsk = ContactsAccess.granted;
+  final Map<String, ContactCard> saved = {};
+  int asked = 0;
+
+  @override
+  Future<ContactsAccess> check() async => state;
+
+  @override
+  Future<ContactsAccess> ask() async {
+    asked++;
+    return state = afterAsk;
+  }
+
+  @override
+  Future<List<IncomingContact>> all() async => contacts;
+
+  @override
+  Future<String> save(ContactCard card, {String? phoneId}) async {
+    final id = phoneId ?? 'phone-${saved.length + 1}';
+    saved[id] = card;
+    return id;
+  }
+
+  @override
+  Future<void> openSettings() async {}
+}
+
+class FakePlaces implements Places {
+  final Map<String, MapSpot> addresses = {};
+  MapSpot? gps;
+  final List<String> looked = [];
+
+  @override
+  Future<MapSpot?> lookup(String address) async {
+    looked.add(address);
+    return addresses[address];
+  }
+
+  @override
+  Future<MapSpot?> here(SpotSource source) async => gps == null
+      ? null
+      : MapSpot(lat: gps!.lat, lng: gps!.lng, source: source);
+
+  @override
+  Future<MapSpot?> lastKnown() async => gps;
+}
