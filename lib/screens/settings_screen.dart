@@ -289,20 +289,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: Column(
                   children: [
                     for (final a in Access.values)
-                      Tap(
-                        key: Key('settings-access-${a.name}'),
-                        label: AccessText.of[a]!.title,
-                        onTap: (_access[a] ?? AccessState.allowed).settled
-                            ? null
-                            : () => _turnOn(a),
-                        child: AccessRow(
-                          access: a,
-                          state: _access[a] == AccessState.notAsked
-                              ? AccessState.denied
-                              : _access[a],
-                          last: a == Access.values.last,
-                        ),
-                      ),
+                      _accessRow(a),
                   ],
                 ),
               ),
@@ -387,6 +374,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
 }
 
 extension on _SettingsScreenState {
+  Widget _accessRow(Access a) {
+    final row = AccessRow(
+      key: Key('settings-access-${a.name}'),
+      access: a,
+      state: _access[a] == AccessState.notAsked
+          ? AccessState.denied
+          : _access[a],
+      last: a == Access.values.last,
+    );
+    if ((_access[a] ?? AccessState.allowed).settled) return row;
+    return Tap(
+      label: AccessText.of[a]!.title,
+      onTap: () => _turnOn(a),
+      child: row,
+    );
+  }
+
   Widget _profileCard(Tokens t, Profile p) => Card2(
         padding: EdgeInsets.zero,
         fill: t.bg,

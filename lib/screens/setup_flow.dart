@@ -226,7 +226,11 @@ class _SetupFlowState extends State<SetupFlow> {
                     title: 'Step ${_step.index} of $_numbered',
                   ),
                   SizedBox(height: t.s16),
-                  ProgressSegments(done: _step.index, total: _numbered),
+                  ProgressSegments(
+                    done: _step.index,
+                    total: _numbered,
+                    color: t.ink,
+                  ),
                 ],
                 Expanded(
                   child: AnimatedSwitcher(
