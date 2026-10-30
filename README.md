@@ -123,6 +123,8 @@ lib/
 ├── people.dart                 people, their phone-contact card and the name shortlist
 ├── directory.dart              businesses, map positions, miles, visit counts
 ├── directory_store.dart        people, businesses and note links in the database
+├── remembered.dart             facts worth remembering, client tips, brief times
+├── remembered_store.dart       facts, tips, brief times and seen briefs in the database
 ├── task_store.dart             tasks and their source notes in the database
 ├── your_day.dart               a day's sections (Up next, Later, Anytime, Done,
 │                               Overdue), row wording, getting-started steps
@@ -163,12 +165,15 @@ Every recording is kept as its own note. Nothing is overwritten.
 
 - `<files>` is the app's external files folder on Android (reachable with
   `adb pull`) and Application Support on iOS and macOS.
-- The database (`fieldr.db`, in Application Support, version 6) lists the notes and each file's
+- The database (`fieldr.db`, in Application Support, version 7) lists the notes and each file's
   size and SHA-256. It never holds audio. It also holds tasks, which note each task
   was said in (with the exact words and when), people and businesses. Each task has a day,
   a time or Anytime, a status (open, done, dismissed), how it got done (ticked, visit recorded, sent or
   called), notes, and for call, message and order tasks the saved draft, the order form
   and when the rep last opened Mail, Messages or the dialer.
+  It also keeps facts worth remembering about a person or a business, each linked to
+  the note and the words it came from, client tips with the notes they were written
+  from, the brief times, and which brief was seen on which day.
 - On start, an old `last-entry.wav` (and `last-entry.json`) is **copied** into a note
   named "Imported recording", then checked by size and hash. The originals stay
   where they are. The same file is never imported twice.

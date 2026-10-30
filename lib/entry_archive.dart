@@ -10,6 +10,7 @@ import 'calendar_store.dart';
 import 'directory_store.dart';
 import 'model_config.dart';
 import 'note_book_schema.dart';
+import 'remembered_store.dart';
 import 'spoken_timeline.dart';
 import 'task_store.dart';
 import 'wav.dart';
@@ -96,6 +97,7 @@ class EntryArchive {
   late final TaskStore tasks = TaskStore(_db);
   late final DirectoryStore directory = DirectoryStore(_db);
   late final CalendarStore calendar = CalendarStore(_db);
+  late final RememberedStore remembered = RememberedStore(_db);
 
   static const String audioFile = 'audio.wav';
   static const String sentencesFile = 'sentences.json';
@@ -127,7 +129,7 @@ class EntryArchive {
     final db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 6,
+        version: 7,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, version) => _converge(db),
         onUpgrade: (db, from, to) => _converge(db),
@@ -152,6 +154,7 @@ class EntryArchive {
     await TaskStore.addColumns(db);
     await DirectoryStore.addColumns(db);
     await CalendarStore.createTables(db);
+    await RememberedStore.createTables(db);
   }
 
   static void _notesAndFiles(Batch batch) {
