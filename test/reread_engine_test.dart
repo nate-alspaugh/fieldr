@@ -121,37 +121,40 @@ void main() {
       }
     });
 
-    test('one stray yes cannot overturn the refusals as the sentence grows (tn08)',
+    test('a finished sentence gets one confirm per topic and its no holds (tn08)',
         () async {
       const growing = [
         'before and i forget',
         'before and i forget i have to file my',
         'before and i forget i have to file my mileage report by',
         'before and i forget i have to file my mileage report by the end of the',
-        'before and i forget i have to file my mileage report by the end of the day',
       ];
-      final votes = ['NONE', 'NONE', 'Next visit', 'NONE', 'Contact'];
-      var said = '';
+      const full =
+          'before and i forget i have to file my mileage report by the end of the day';
+      const later = 'i have to file my mileage report by the end of the day';
+      var quote = '';
       final judge = FakeJudge((p) => isConfirm(p)
-          ? (votes.length > 1 ? votes.removeAt(0) : votes.single)
-          : 'Contact | $said');
+          ? (p.contains('"$full"')
+              ? 'Next visit'
+              : p.contains('"$later"')
+                  ? 'Contact'
+                  : 'NONE')
+          : 'Contact | $quote');
       final engine = RereadEngine(judge);
       await engine.begin(items);
 
       for (final s in growing) {
-        said = s;
+        quote = s;
         expect((await engine.check(s, items)).hits, isEmpty, reason: s);
       }
-      final full = growing.last;
-      expect(
-          (await engine.check(full, items, sentenceEnds: [full.length])).hits,
-          isEmpty,
-          reason: 'the fresh confirm once the sentence ended');
-      expect(
-          (await engine.check(full, items, sentenceEnds: [full.length])).hits,
-          isEmpty,
-          reason: 'the Stop check');
-      expect(judge.asked.where(isConfirm), hasLength(6));
+      final ended = [full.length];
+      for (final s in [full, later, later]) {
+        quote = s;
+        expect((await engine.check(full, items, sentenceEnds: ended)).hits,
+            isEmpty,
+            reason: s);
+      }
+      expect(judge.asked.where(isConfirm), hasLength(2));
     });
 
     test('a refusal holds for any other phrase of the same unfinished sentence',
@@ -169,10 +172,10 @@ void main() {
           isEmpty);
       quote = 'file my mileage report by the end of the day';
       expect((await engine.check(said, items)).hits, isEmpty);
-      expect(judge.asked.where(isConfirm), hasLength(2));
+      expect(judge.asked.where(isConfirm), hasLength(1));
     });
 
-    test('a later sentence gets its own vote and can prove that topic',
+    test('a later sentence gets its own confirm and can prove that topic',
         () async {
       const first = 'before and i forget i have to file my mileage report';
       const later = 'met with rick over at springsteen trucking';
@@ -192,43 +195,71 @@ void main() {
           sentenceEnds: [first.length]);
 
       expect(result.hits.single.quote, later);
-      expect(judge.asked.where(isConfirm), hasLength(3));
+      expect(judge.asked.where(isConfirm), hasLength(2));
     });
 
-    Future<List<TopicHit>> headingBack(List<String> fragments) async {
+    Future<({List<TopicHit> hits, int confirms})> headingBack(
+        List<String> fragments, String proving) async {
       const said = 'it was a good talk and i am heading back next wednesday';
-      const proving = 'i am heading back next wednesday';
       var quote = '';
       final judge = FakeJudge((p) => isConfirm(p)
-          ? (p.contains('"$proving"') ? 'Next visit' : 'NONE')
+          ? (fragments.contains(quote) ? 'NONE' : 'Next visit')
           : 'Next visit | $quote');
       final engine = RereadEngine(judge);
       await engine.begin(items);
 
-      for (final fragment in fragments) {
+      for (final fragment in [...fragments, 'i am heading back next wednesday']) {
         quote = fragment;
         expect((await engine.check(said, items)).hits, isEmpty,
-            reason: fragment);
+            reason: '$fragment while the sentence is still being said');
       }
       quote = proving;
-      expect((await engine.check(said, items)).hits, isEmpty,
-          reason: 'held while the sentence is still being said');
-      return (await engine.check(said, items, sentenceEnds: [said.length]))
-          .hits;
+      final hits =
+          (await engine.check(said, items, sentenceEnds: [said.length])).hits;
+      return (hits: hits, confirms: judge.asked.where(isConfirm).length);
     }
 
-    test('a fragment refused before the proving words are said is proved at '
-        'the sentence end (clip-11s)', () async {
-      expect((await headingBack(['heading back'])).single.quote,
-          'i am heading back next wednesday');
+    test('a fragment refused while the sentence is said is proved by the '
+        'finished-sentence confirm (clip-11s)', () async {
+      final result =
+          await headingBack(['heading back'], 'heading back next wednesday');
+      expect(result.hits.single.quote, 'heading back next wednesday');
+      expect(result.confirms, 2);
     });
 
-    test('two refused fragments do not block a proof confirmed again at the '
-        'sentence end', () async {
-      expect((await headingBack(['heading back', 'heading back next']))
+    test('more than two refused fragments leave the finished-sentence confirm '
+        'in charge', () async {
+      final result = await headingBack(
+          ['heading', 'heading back', 'heading back next'],
+          'i am heading back next wednesday');
+      expect(result.hits.single.quote, 'i am heading back next wednesday');
+      expect(result.confirms, 2);
+    });
+
+    test('a second phrase from the same finished sentence reuses its verdict',
+        () async {
+      const said = 'it was a good talk and i am heading back next wednesday';
+      var quote = 'heading back next wednesday';
+      final judge = FakeJudge(
+          (p) => isConfirm(p) ? 'Next visit' : 'Next visit | $quote');
+      final engine = RereadEngine(judge);
+      await engine.begin(items);
+      final ended = [said.length];
+
+      expect(
+          (await engine.check(said, items, sentenceEnds: ended))
+              .hits
               .single
               .quote,
-          'i am heading back next wednesday');
+          quote);
+      quote = 'i am heading back next wednesday';
+      expect(
+          (await engine.check(said, items, sentenceEnds: ended))
+              .hits
+              .single
+              .quote,
+          quote);
+      expect(judge.asked.where(isConfirm), hasLength(1));
     });
   });
 
