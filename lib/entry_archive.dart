@@ -100,7 +100,11 @@ class EntryArchive {
 
   static Future<EntryArchive>? _app;
 
-  static Future<EntryArchive> forApp() => _app ??= _openForApp();
+  static Future<EntryArchive> forApp() =>
+      _app ??= _openForApp().catchError((Object e, StackTrace st) {
+        _app = null;
+        Error.throwWithStackTrace(e, st);
+      });
 
   static Future<EntryArchive> _openForApp() async => open(
         factory: databaseFactory,
@@ -262,11 +266,6 @@ class EntryArchive {
       });
     });
     return ImportResult(ImportOutcome.imported, noteId);
-  }
-
-  Future<bool> wholeWordsSetting() async {
-    final file = File('${root.path}/whole-words.txt');
-    return file.existsSync() && file.readAsStringSync().trim() == 'on';
   }
 
   Future<_StoredFile> _copyVerified(

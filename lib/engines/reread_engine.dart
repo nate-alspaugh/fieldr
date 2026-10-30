@@ -33,6 +33,10 @@ class RereadEngine implements CoverageEngine {
 
   int _checks = 0;
 
+  Future<void> _counting = Future<void>.value();
+
+  double _charsPerToken = 3.5;
+
   RunningSummary? get summary => _summary;
 
   static const String intro =
@@ -207,35 +211,31 @@ Write a short summary of it in under 80 words. Keep every name, company, product
   }) async {
     final asking = _asking(items);
     if (asking.isEmpty && tasks == null) return CheckResult.nothing;
+    await _counting;
     final sw = Stopwatch()..start();
     final maxOut = tasks == null ? topicReplyTokens : taskReplyTokens;
     var prompt = promptFor(transcript, asking, tasks);
-    var turn = await _judge.open(maxOutputTokens: maxOut);
-    var promptTokens = await turn.sizeInTokens(prompt);
+    var sized = _sized(prompt);
     var summarizedMs = 0;
     var usedSummary = false;
-    if (promptTokens + maxOut > switchAt * windowTokens) {
-      await turn.close();
+    if (sized + maxOut > switchAt * windowTokens) {
       final from = _summary?.upTo ?? 0;
       if (transcript.length - from > refoldAboveChars ||
           (_summary == null && transcript.length > keepNewestChars)) {
         final summarizing = Stopwatch()..start();
-        await _summarize(transcript, promptTokens);
+        await _summarize(transcript, sized);
         summarizedMs = summarizing.elapsedMilliseconds;
       }
       usedSummary = _summary != null;
       prompt = promptFor(transcript, asking, tasks, _summary);
-      turn = await _judge.open(maxOutputTokens: maxOut);
-      promptTokens = await turn.sizeInTokens(prompt);
+      sized = _sized(prompt);
     }
-    var replyCap = maxOut;
-    if (promptTokens + maxOut > windowTokens) {
-      await turn.close();
-      replyCap = windowTokens - promptTokens < minReplyTokens
-          ? minReplyTokens
-          : windowTokens - promptTokens;
-      turn = await _judge.open(maxOutputTokens: replyCap);
-    }
+    final replyCap = sized + maxOut <= windowTokens
+        ? maxOut
+        : windowTokens - sized < minReplyTokens
+            ? minReplyTokens
+            : windowTokens - sized;
+    final turn = await _judge.open(maxOutputTokens: replyCap);
     final setupMs = sw.elapsedMilliseconds;
     final Reply reply;
     try {
@@ -243,7 +243,7 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     } finally {
       await turn.close();
     }
-    _checks++;
+    final n = ++_checks;
 
     final topicRows = <String>[];
     final taskRows = <String>[];
@@ -284,17 +284,16 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     final taskReply =
         tasks == null ? TaskReply.none : _taskReply(taskRows, tasks.newPart);
     sw.stop();
-    DiagLog.line('FNCHECK engine=$name n=$_checks '
+    final head = 'FNCHECK engine=$name n=$n '
         'total=${sw.elapsedMilliseconds}ms setup=${setupMs}ms '
         'ttft=${reply.firstTokenMs}ms outTok=${reply.outTokens} '
-        'promptChars=${prompt.length} promptTok=$promptTokens '
-        'window=$windowTokens '
-        '${promptTokens == (prompt.length / 2).ceil() ? 'promptTokLooksEstimated ' : ''}'
+        'promptChars=${prompt.length} promptTokSized=$sized ';
+    final tail = 'window=$windowTokens '
         'tasks=${tasks == null ? 'no' : 'yes'} '
         'confirmMs=$confirmMs '
         '${summarizedMs > 0 ? 'summarizedMs=$summarizedMs ' : ''}'
         '${usedSummary ? 'summaryUpTo=${_summary!.upTo} ' : ''}'
-        '${promptTokens + maxOut > switchAt * windowTokens ? 'overBudget ' : ''}'
+        '${sized + maxOut > switchAt * windowTokens ? 'overBudget ' : ''}'
         '${replyCap < maxOut ? 'replyCap=$replyCap ' : ''}'
         'asked=${[for (final i in asking) i.label]} '
         'hits=${[for (final h in hits) h.label]} open=${_open.toList()} '
@@ -302,12 +301,34 @@ Write a short summary of it in under 80 words. Keep every name, company, product
         '${refused.isEmpty ? '' : 'refused=$refused '}'
         'taskLines=${taskReply.lines.length} same=${taskReply.same.length} '
         '${taskReply.rejected.isEmpty ? '' : 'taskRejected=${taskReply.rejected} '}'
-        'raw="${Quotes.clip(reply.text)}"');
+        'raw="${Quotes.clip(reply.text)}"';
+    _counting = Future(() => _count(n, prompt, head, tail));
     return CheckResult(
       hits: hits,
       millis: sw.elapsedMilliseconds,
       tasks: taskReply,
     );
+  }
+
+  int _sized(String prompt) => (prompt.length / _charsPerToken).ceil();
+
+  Future<void> _count(int n, String prompt, String head, String tail) async {
+    try {
+      final turn = await _judge.open(maxOutputTokens: 1);
+      try {
+        final tokenizing = Stopwatch()..start();
+        final tokens = await turn.sizeInTokens(prompt);
+        if (tokens > 0) _charsPerToken = prompt.length / tokens;
+        DiagLog.line('${head}promptTok=$tokens '
+            'tokenizeMs=${tokenizing.elapsedMilliseconds} '
+            '${tokens == (prompt.length / 2).ceil() ? 'promptTokLooksEstimated ' : ''}'
+            '$tail');
+      } finally {
+        await turn.close();
+      }
+    } catch (e) {
+      DiagLog.line('FNCHECK n=$n count failed: $e');
+    }
   }
 
   TaskReply _taskReply(List<String> rows, String newPart) {
@@ -370,7 +391,7 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     return yes;
   }
 
-  Future<void> _summarize(String transcript, int tokens) async {
+  Future<void> _summarize(String transcript, int sized) async {
     final from = _summary?.upTo ?? 0;
     var cut = transcript.length - keepNewestChars;
     while (cut > from && cut < transcript.length && transcript[cut] != ' ') {
@@ -378,7 +399,7 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     }
     if (cut <= from) {
       DiagLog.line('FNSUMMARY skipped: nothing older to fold in '
-          'promptTok=$tokens upTo=$from');
+          'promptTokSized=$sized upTo=$from');
       return;
     }
     final before = _summary == null
@@ -396,10 +417,10 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     }
     _summary = RunningSummary(text: reply.text.trim(), upTo: cut);
     DiagLog.line('FNSUMMARY folded chars=$from..$cut of ${transcript.length} '
-        'promptTok=$tokens ${reply.millis}ms '
+        'promptTokSized=$sized ${reply.millis}ms '
         'summary="${Quotes.clip(reply.text)}"');
   }
 
   @override
-  Future<void> end() async {}
+  Future<void> end() => _counting;
 }

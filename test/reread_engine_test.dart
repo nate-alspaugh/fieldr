@@ -4,6 +4,7 @@ import 'package:field_note_capture/checklist_source.dart';
 import 'package:field_note_capture/coverage_checklist.dart';
 import 'package:field_note_capture/engines/reread_engine.dart';
 import 'package:field_note_capture/judge_model.dart';
+import 'package:field_note_capture/people.dart';
 import 'package:field_note_capture/task_calendar.dart';
 import 'package:field_note_capture/tasks.dart';
 
@@ -11,12 +12,14 @@ class FakeJudge implements Judge {
   FakeJudge(this.answer, {this.tokens});
 
   final String Function(String prompt) answer;
-  final int Function(String prompt)? tokens;
+  int Function(String prompt)? tokens;
   final List<String> asked = [];
   final List<int> caps = [];
+  final List<String> calls = [];
 
   @override
   Future<JudgeTurn> open({required int maxOutputTokens}) async {
+    calls.add('open');
     caps.add(maxOutputTokens);
     return _FakeTurn(this);
   }
@@ -28,11 +31,14 @@ class _FakeTurn implements JudgeTurn {
   final FakeJudge judge;
 
   @override
-  Future<int> sizeInTokens(String prompt) async =>
-      judge.tokens?.call(prompt) ?? prompt.length ~/ 4;
+  Future<int> sizeInTokens(String prompt) async {
+    judge.calls.add('tokenize');
+    return judge.tokens?.call(prompt) ?? prompt.length ~/ 4;
+  }
 
   @override
   Future<Reply> ask(String prompt) async {
+    judge.calls.add('ask');
     judge.asked.add(prompt);
     return Reply(
       text: judge.answer(prompt),
@@ -43,7 +49,7 @@ class _FakeTurn implements JudgeTurn {
   }
 
   @override
-  Future<void> close() async {}
+  Future<void> close() async => judge.calls.add('close');
 }
 
 bool isConfirm(String prompt) => prompt.contains('Which one of these topics');
@@ -163,33 +169,66 @@ void main() {
     });
   });
 
-  test('a prompt that leaves too little room shrinks the reply cap to fit',
+  test('a check hands back its hits before the prompt is tokenized', () async {
+    final judge = FakeJudge((p) => isConfirm(p) ? 'Next visit' : 'NONE');
+    final engine = RereadEngine(judge);
+    await engine.begin(items);
+
+    await engine.check(before, items);
+    expect(judge.calls, ['open', 'ask', 'close']);
+
+    await engine.end();
+    expect(judge.calls, ['open', 'ask', 'close', 'open', 'tokenize', 'close']);
+  });
+
+  test('the next check opens its session only after the last count closed',
       () async {
-    final judge = FakeJudge((p) => 'NONE', tokens: (p) => 1900);
+    final judge = FakeJudge((p) => 'NONE');
+    final engine = RereadEngine(judge);
+    await engine.begin(items);
+
+    await engine.check(before, items);
+    await engine.check('$before something', items);
+    await engine.end();
+
+    expect(judge.calls, [
+      'open', 'ask', 'close', 'open', 'tokenize', 'close',
+      'open', 'ask', 'close', 'open', 'tokenize', 'close',
+    ]);
+  });
+
+  test('a prompt that leaves too little reply room shrinks the cap to fit',
+      () async {
+    final judge = FakeJudge((p) => 'NONE');
     final engine = RereadEngine(judge, windowTokens: 2048);
     await engine.begin(items);
+    final crowd = [
+      for (var i = 0; i < 80; i++)
+        Person(name: 'Person Number$i', company: 'Company Number$i'),
+    ];
     await engine.check(
       'word',
       items,
       tasks: TaskAsk(
         calendar: TaskCalendar(DateTime(2026, 10, 29)),
-        people: const [],
+        people: crowd,
         open: const [],
         newPart: 'word',
       ),
     );
-    expect(judge.caps.last, 2048 - 1900);
+    final sized = (judge.asked.single.length / 3.5).ceil();
+    expect(sized + RereadEngine.taskReplyTokens, greaterThan(2048));
+    expect(judge.caps.first,
+        2048 - sized < 64 ? 64 : 2048 - sized);
   });
 
   test('past 80% of the window the older part folds into a running summary',
       () async {
     final long = List.filled(300, 'word').join(' ');
-    var fullNoteTokens = 1700;
     final judge = FakeJudge(
       (p) => p.contains('Write a short summary') ? 'rick, payment plans' : 'NONE',
-      tokens: (p) => p.contains('THE NEWEST PART') ? 500 : fullNoteTokens,
     );
-    final engine = RereadEngine(judge, windowTokens: 2048);
+    final engine = RereadEngine(judge, windowTokens: 800);
     await engine.begin(items);
 
     await engine.check(long, items);
@@ -199,13 +238,17 @@ void main() {
     expect(judge.asked.last, contains('rick, payment plans'));
     expect(judge.asked.last, isNot(contains(long)));
 
-    final summaries = judge.asked.where((p) => p.contains('Write a short summary'));
+    final summaries =
+        judge.asked.where((p) => p.contains('Write a short summary'));
     await engine.check('$long more words', items);
     expect(summaries, hasLength(1), reason: 'no refold until 900 new chars');
 
-    fullNoteTokens = 900;
+    await engine.end();
+    judge.tokens = (p) => p.length ~/ 10;
     await engine.check('$long more words again', items);
-    expect(judge.asked.last, contains('$long more words again'),
-        reason: 'a check that fits rereads the whole note');
+    await engine.end();
+    await engine.check('$long more words again and again', items);
+    expect(judge.asked.last, contains('$long more words again and again'),
+        reason: 'a check that fits by the measured size rereads the whole note');
   });
 }
