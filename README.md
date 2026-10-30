@@ -135,6 +135,8 @@ lib/
 ├── profile.dart                name, sign-off, work domain, start, work hours
 ├── phone_access.dart           the five phone permissions and their states
 ├── recording_session.dart      one note being recorded: checks, pause, calls, save
+├── recording_control.dart      the lock-screen and notification Stop control
+├── cloud_backup.dart           keeps notes out of phone cloud backups
 ├── note_book.dart              lists, topics, note details, edits, undo log (database)
 ├── note_book_schema.dart       the step 3 tables
 ├── note_models.dart            lists, topics, pulled items, topic results, lines
@@ -214,12 +216,13 @@ Every recording is kept as its own note. Nothing is overwritten.
 <files>/notes/<note-id>/audio.wav        16 kHz, 16-bit, mono WAV, written once
                         sentences.json   recognizer sentences with their times
                         words.json       each word with when it was spoken
-                        followup-1.wav   a follow-up recorded from Summary, plus
+                        followup-<n>.wav each follow-up recorded from Summary, plus
                                          its own -sentences.json and -words.json
 ```
 
 - Deleting a note in the app hides it from Entries. Its folder and audio stay on disk.
-
+- Notes, the database and the log are kept out of Google auto-backup and iCloud
+  backup. The Phone cloud backup switch in Settings lets them in.
 - `<files>` is the app's external files folder on Android (reachable with
   `adb pull`) and Application Support on iOS and macOS.
 - The database (`fieldr.db`, in Application Support, version 7) lists the notes and each file's
@@ -247,7 +250,7 @@ what got missed. Every recording is saved as a note, with its tasks. Tasks land 
 Your Day (the Today tab) on the day they were said for; the rep adds more by voice or
 by hand, ticks them done, and plans any day ahead. Visits go into the calendar the
 rep chose and follow moves made there; Nearest first reorders today's visits by
-straight-line distance. Search is not built yet.
+straight-line distance. Entries searches what was said.
 Visit rows open Visit Prep: the last note's summary, open tasks, tips written from
 the client's notes, and facts worth remembering, each linked to its note. The
 Morning Brief and End of Day come as phone notifications at set times (7:30 AM and
