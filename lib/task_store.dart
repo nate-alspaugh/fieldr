@@ -79,7 +79,7 @@ class TaskStore {
   Future<List<PulledTask>> openTasks({
     required DateTime today,
     required DateTime now,
-    int limit = 10,
+    int limit = 16,
   }) async {
     final startOfToday = DateTime(today.year, today.month, today.day);
     final rows = await _db.query(

@@ -126,6 +126,11 @@ void main() {
       expect(task.personId, 2);
     });
 
+    test('a first name the AI writes resolves when one shortlist person has it', () {
+      expect(resolve(line(person: 'tom')).personId, 2);
+      expect(resolve(line(person: 'Dana')).person, 'Dana Whitfield');
+    });
+
     test('a name not on the shortlist is kept as a new person', () {
       final task = resolve(line(person: 'Jordan'));
       expect(task.person, 'Jordan');
@@ -167,6 +172,20 @@ void main() {
       expect(parsed.lines.first.quote, 'call her monday at nine');
       expect(parsed.lines.last.kind, 'order');
       expect(parsed.lines.last.day, isEmpty);
+    });
+
+    test('an unlabelled line is read in the asked field order', () {
+      final parsed = TaskLines.parse(
+          'task: send dane of that retread pricing by friday | message | '
+          'dane | friday | - | email | retread pricing | -\n'
+          'Contact | met with rick');
+      final l = parsed.lines.single;
+      expect(l.quote, 'send dane of that retread pricing by friday');
+      expect(l.kind, 'message');
+      expect(l.day, 'friday');
+      expect(l.channel, 'email');
+      expect(l.what, 'retread pricing');
+      expect(TaskLines.isTaskLine('Contact | met with rick'), isFalse);
     });
 
     test('a check kind or CHECK head marks someone else\'s promise (R20 Q-B10)', () {

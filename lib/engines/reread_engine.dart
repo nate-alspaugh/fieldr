@@ -72,7 +72,7 @@ message: the rep sends someone a text or an email.
 order: the rep has a teammate place an order for a customer.
 other: anything else the rep has to do.
 check: someone other than the rep said they will do something (for example "he said he would mail the check"), so the rep checks that it happened.
-Most sentences hold no task. A sentence that only tells what happened, what was talked about, or what someone asked about is not a task. Write a line only for something that has to be done later.
+Most sentences hold no task. A sentence that only tells what happened, what was talked about, or what someone asked about is not a task. A customer wanting or needing something is not a task by itself, unless a day is named or the rep says what will be done. Write a line only for something that has to be done later.
 
 Calendar (copy days exactly as written here):
 {{calendar}}
@@ -87,7 +87,7 @@ Write each new task as one line with these parts:
 TASK | words: ... | kind: ... | person: ... | day: ... | time: ... | channel: ... | what: ... | why: ...
 words: the shortest phrase from the newest sentences that proves the task, copied word for word.
 kind: visit, call, message, order, other or check.
-person: who it is with, as a P number from People, a new name, or -. "him" or "her" means the person named before. When two people have names that sound alike, pick the one whose company was named. For an order, the teammate who will place it, picked first from those who take orders.
+person: who it is with. Look for the name anywhere in the recap; "him" or "her" means the person named before. Write their P number from People, a new name, or - when no one is named. When two people have names that sound alike, pick the one whose company was named. For an order, the teammate who will place it, picked first from those who take orders.
 day: one day copied from the calendar, written the way the calendar writes it. "by friday" means that friday. If no day was said, write -.
 time: before lunch, afternoon, end of day, a clock time that was said as HH:MM, or -.
 channel: for a call or a message, call, text or email, and a few words on why. Otherwise -.
