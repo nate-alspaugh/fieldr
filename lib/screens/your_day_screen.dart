@@ -164,6 +164,9 @@ class _YourDayScreenState extends State<YourDayScreen> {
     );
   }
 
+  static bool _ahead(PulledTask task, DateTime now) =>
+      task.at!.hour * 60 + task.at!.minute >= now.hour * 60 + now.minute;
+
   String? _company(PulledTask task) =>
       task.personId == null ? null : _companies[task.personId];
 
@@ -221,10 +224,12 @@ class _YourDayScreenState extends State<YourDayScreen> {
                     color: t.ink,
                     shape: BoxShape.circle,
                   ),
-                  child: Text(
-                    _rep.isEmpty ? '' : _rep.trim()[0].toUpperCase(),
-                    style: t.heading.copyWith(color: t.onInk),
-                  ),
+                  child: _rep.trim().isEmpty
+                      ? Icon(Icons.person_outline, color: t.onInk)
+                      : Text(
+                          _rep.trim()[0].toUpperCase(),
+                          style: t.heading.copyWith(color: t.onInk),
+                        ),
                 ),
               ),
             ],
@@ -309,7 +314,15 @@ class _YourDayScreenState extends State<YourDayScreen> {
           ),
         ),
       if (upNext != null) ...[SizedBox(height: t.s20), _upNext(t, upNext, now)],
-      ..._section(t, isToday ? 'Later today' : 'Planned', plan.timed),
+      ..._section(
+        t,
+        !isToday
+            ? 'Planned'
+            : plan.timed.every((x) => _ahead(x, now))
+            ? 'Later today'
+            : 'Today',
+        plan.timed,
+      ),
       ..._section(t, 'Anytime', plan.anytime, showTime: false),
       ..._section(t, 'Done', plan.done),
     ];

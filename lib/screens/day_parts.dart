@@ -274,7 +274,7 @@ class TaskRow extends StatelessWidget {
               ),
               SizedBox(width: t.s8),
               ?trailing,
-              if (trailing == null && action != null && !done)
+              if (trailing == null && action != null && !done && onTap != null)
                 SmallPill(
                   label: action,
                   icon: switch (task.kind) {

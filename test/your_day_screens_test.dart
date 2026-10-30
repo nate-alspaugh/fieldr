@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:field_note_capture/people.dart';
 import 'package:field_note_capture/screens/day_parts.dart';
+import 'package:field_note_capture/screens/pick_day_sheet.dart';
 import 'package:field_note_capture/screens/your_day_screen.dart';
 import 'package:field_note_capture/tasks.dart';
 import 'package:field_note_capture/widgets/parts.dart';
@@ -239,7 +240,17 @@ void main() {
           day: DateTime(2026, 10, 27),
         ),
       ))!;
+      await tester.runAsync(
+        () => add(
+          TaskKind.call,
+          what: 'early',
+          person: 'Al',
+          at: const ClockTime(9, 0),
+        ),
+      );
       await show(tester);
+      expect(find.text('Today'), findsOneWidget);
+      expect(find.text('Later today'), findsNothing);
       expect(find.text('Overdue'), findsOneWidget);
       await tester.tap(find.text('Add to a day'));
       await settle(tester);
@@ -280,6 +291,21 @@ void main() {
       await show(tester);
       expect(find.text('Message Luis Ortega'), findsOneWidget);
       expect(find.text('Check the day'), findsOneWidget);
+      await tester.tap(find.text('Message Luis Ortega'));
+      await settle(tester);
+      expect(find.textContaining('didn’t match the calendar'), findsOneWidget);
+      await tester.tap(find.text('Move'));
+      await settle(tester);
+      await tester.tap(find.bySemanticsLabel('Friday, Oct 30').last);
+      await settle(tester);
+      await tester.ensureVisible(find.text('Use Fri, Oct 30'));
+      await tester.tap(find.text('Use Fri, Oct 30'));
+      await settle(tester);
+      expect(find.textContaining('didn’t match the calendar'), findsNothing);
+      final moved = (await tester.runAsync(
+        () => h.archive.tasks.onDay(DateTime(2026, 10, 30)),
+      ))!;
+      expect(moved.single.checkThis, isFalse);
     });
   });
 
@@ -457,6 +483,13 @@ void main() {
       expect(find.text('Thu, Nov 12'), findsOneWidget);
       expect(find.text('2 planned'), findsOneWidget);
       expect(find.text('Add to Nov 12'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(PickDaySheet),
+          matching: find.byType(SmallPill),
+        ),
+        findsOneWidget,
+      );
       await tester.ensureVisible(find.text('Open Nov 12'));
       await tester.tap(find.text('Open Nov 12'));
       await settle(tester);

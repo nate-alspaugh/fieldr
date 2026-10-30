@@ -8,6 +8,7 @@ import '../tasks.dart';
 import '../widgets/parts.dart';
 import '../your_day.dart';
 import 'day_parts.dart';
+import 'pick_day_sheet.dart';
 import 'summary_screen.dart';
 
 class TaskPage extends StatefulWidget {
@@ -73,6 +74,29 @@ class _TaskPageState extends State<TaskPage> {
     if (mounted) Navigator.of(context).pop();
   }
 
+  Future<void> _move() async {
+    final task = _task!;
+    final picked = await showPickDay(
+      context,
+      selected: task.day,
+      choose: true,
+      bucket: task.bucket,
+      at: task.at,
+    );
+    if (picked == null || !mounted) return;
+    final services = Services.of(context);
+    await services.book.moveTask(
+      task.id!,
+      picked.day,
+      bucket: picked.bucket,
+      at: picked.at,
+    );
+    await _load();
+    if (mounted) {
+      showToast(context, 'Moved to ${addLabel(picked.day, services.now())}');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
@@ -109,10 +133,24 @@ class _TaskPageState extends State<TaskPage> {
                               icon: Icons.undo,
                               onTap: _toggleDone,
                             )
-                          : BlackButton(
-                              label: 'Done',
-                              icon: Icons.check,
-                              onTap: _toggleDone,
+                          : Row(
+                              children: [
+                                Expanded(
+                                  child: GreyButton(
+                                    label: 'Move',
+                                    icon: Icons.calendar_today_outlined,
+                                    onTap: _move,
+                                  ),
+                                ),
+                                SizedBox(width: t.s12),
+                                Expanded(
+                                  child: BlackButton(
+                                    label: 'Done',
+                                    icon: Icons.check,
+                                    onTap: _toggleDone,
+                                  ),
+                                ),
+                              ],
                             ),
                     ),
                   ],
