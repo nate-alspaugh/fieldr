@@ -85,7 +85,9 @@ class MainFlutterWindow: NSWindow {
     defer { try? handle.close() }
     var hasher = SHA256()
     var total = 0
-    while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
+    while true {
+      let chunk = handle.readData(ofLength: 1 << 20)
+      if chunk.isEmpty { break }
       hasher.update(data: chunk)
       total += chunk.count
     }
