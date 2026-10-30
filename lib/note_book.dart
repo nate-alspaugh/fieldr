@@ -387,7 +387,9 @@ class NoteBook extends ChangeNotifier {
     String? newName,
   }) async {
     final directory = archive.directory;
-    final added = businessId == null;
+    final madeHere = businessId != null &&
+        (await directory.business(businessId))?.originNote == noteId;
+    final added = businessId == null || madeHere;
     final id = businessId ??
         await directory.saveBusiness(Business(
           name: newName!.trim(),

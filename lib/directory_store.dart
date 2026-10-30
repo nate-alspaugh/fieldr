@@ -246,11 +246,21 @@ class DirectoryStore {
 
   Future<Person> adopt(Person p, {Heard? heard}) async {
     final key = BusinessSpotter.companyKey(p.company);
-    final at = key.isEmpty
+    var at = key.isEmpty
         ? null
         : (await businesses())
             .where((b) => BusinessSpotter.companyKey(b.name) == key)
             .firstOrNull;
+    if (at == null && key.isNotEmpty) {
+      at = await business(await saveBusiness(Business(
+        name: p.company.trim(),
+        address: p.address,
+        emailDomain: BusinessSpotter.workDomainOf(p.email),
+        origin: BusinessOrigin.note,
+        originNote: heard?.noteId,
+        createdAt: DateTime.now(),
+      )));
+    }
     final adopted = Person(
       name: p.name,
       company: at?.name ?? p.company,

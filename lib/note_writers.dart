@@ -58,9 +58,11 @@ Write 2 to 4 of these lines, most important first.''';
     final companyLine = !withCompany
         ? ''
         : companies.isEmpty
-            ? 'COMPANY: the customer company this visit was with, or none\n'
+            ? 'COMPANY: the name of the customer company this visit was with, '
+                'written as the company would write it, or none\n'
             : 'COMPANY: the customer company this visit was with: its B number '
-                'if it is listed above, its name if it is not listed, or none\n';
+                'alone if it is listed above; if it is not listed, only its name, '
+                'written as the company would write it; or none\n';
     return template
         .replaceAll('{{recap}}', recap)
         .replaceAll('{{companies}}', known)
@@ -93,7 +95,7 @@ Write 2 to 4 of these lines, most important first.''';
     if (v.isEmpty || RegExp(r'^(none|n/?a|unknown|-)\.?$', caseSensitive: false).hasMatch(v)) {
       return (pick: null, name: null);
     }
-    final ref = RegExp(r'^B(\d+)\b', caseSensitive: false).firstMatch(v);
+    final ref = RegExp(r'\bB(\d+)\b', caseSensitive: false).firstMatch(v);
     if (ref != null) {
       final i = int.parse(ref.group(1)!) - 1;
       return i >= 0 && i < known ? (pick: i, name: null) : (pick: null, name: null);

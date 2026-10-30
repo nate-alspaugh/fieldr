@@ -270,6 +270,7 @@ void main() {
       expect(karen.businessId, biz);
       expect(karen.heard!.noteId, noteId);
       expect(karen.heard!.quote, 'call karen about the tire work');
+      expect(await h.archive.directory.businesses(), hasLength(1));
       final task = (await h.archive.tasks
               .openTasks(today: h.now, now: h.now))
           .single;
@@ -389,6 +390,52 @@ void main() {
       final back = (await h.archive.directory.businesses()).single;
       expect(back.name, 'Vanessa Trucking');
       expect(await h.archive.directory.notesOf(businessId: back.id), [id]);
+    });
+
+    test('a phone contact from a note brings its company, which the writer then picks',
+        () async {
+      h.contacts.contacts.add(
+        phone('p9', 'Karen Holt', company: 'Delta Freight'),
+      );
+      h.engine.replyTasks = (ask) => TaskReply(lines: [
+            TaskLine(
+              checkOnIt: false,
+              kind: 'call',
+              person: 'P${ask.people.indexWhere((p) => p.name == 'Karen Holt') + 1}',
+              day: '',
+              time: '',
+              channel: '',
+              what: 'billing question',
+              why: '',
+              quote: 'call karen back about billing',
+            ),
+          ]);
+      final s = RecordingSession(
+        speech: h.speech,
+        engine: h.engine,
+        book: h.book,
+        list: null,
+        directory: h.directory,
+        writer: GemmaNoteWriter(_Judge('TITLE: Billing\nCOMPANY: delta freight b1\n- Billing.')),
+      );
+      await s.start();
+      h.speech.say('call karen back about billing');
+      h.speech.endSentence();
+      await waitFor(() => s.taskCount == 1);
+      final noteId = (await s.finish())!;
+      await waitFor(() => true);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final delta = (await h.archive.directory.businesses()).single;
+      expect(delta.name, 'Delta Freight');
+      expect(delta.originNote, noteId);
+      final karen = (await h.archive.directory.people()).single;
+      expect(karen.businessId, delta.id);
+      final item = (await h.book.detail(noteId))!
+          .livePulled
+          .firstWhere((p) => p.kind == PulledKind.company);
+      expect(item.fields['added'], 'yes');
+      await h.book.undoItem(noteId, item);
+      expect(await h.archive.directory.businesses(), isEmpty);
     });
 
     test('none adds nothing; a locked note never asks', () async {
