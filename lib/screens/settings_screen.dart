@@ -7,25 +7,29 @@ import '../app_theme.dart';
 import '../design_tokens.dart';
 import '../phone_contacts.dart';
 import '../widgets/parts.dart';
+import '../phone_access.dart';
+import '../profile.dart';
+import '../remembered.dart';
+import 'access_parts.dart';
 import 'backup_actions.dart';
 import 'brief_screens.dart';
+import 'calendar_choice.dart';
 import 'contact_sync.dart';
+import 'profile_parts.dart';
 import 'push_sheet.dart';
 
-class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+class SettingsAvatar extends StatefulWidget {
+  const SettingsAvatar({super.key, this.size = 48});
+
+  final double size;
 
   @override
-  State<SettingsScreen> createState() => _SettingsScreenState();
+  State<SettingsAvatar> createState() => _SettingsAvatarState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
+class _SettingsAvatarState extends State<SettingsAvatar> {
   AppServices? _services;
-  int? _bytes;
-  DateTime? _lastBackup;
-  bool? _cloudOn;
-  ContactsAccess? _contacts;
-  String? _error;
+  String _initial = '';
 
   @override
   void didChangeDependencies() {
@@ -44,14 +48,91 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _load() async {
+    final name = (await _services!.book.repName() ?? '').trim();
+    if (!mounted) return;
+    setState(() => _initial = name.isEmpty ? '' : name[0].toUpperCase());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    return Tap(
+      label: 'Settings',
+      onTap: () => Navigator.of(context).push(
+        fieldrRoute<void>((_) => const SettingsScreen()),
+      ),
+      child: Container(
+        width: widget.size,
+        height: widget.size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: t.ink, shape: BoxShape.circle),
+        child: _initial.isEmpty
+            ? Icon(Icons.person_outline, color: t.onInk, size: 22)
+            : Text(
+                _initial,
+                style: t.heading.copyWith(color: t.onInk),
+              ),
+      ),
+    );
+  }
+}
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  AppServices? _services;
+  Profile? _profile;
+  Map<Access, AccessState> _access = {};
+  late final AppLifecycleListener _lifecycle;
+  int? _bytes;
+  DateTime? _lastBackup;
+  bool? _cloudOn;
+  ContactsAccess? _contacts;
+  String? _error;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final services = Services.of(context);
+    if (_services == services) return;
+    _services?.book.removeListener(_load);
+    _services = services..book.addListener(_load);
+    _load();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: _load);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    _services?.book.removeListener(_load);
+    super.dispose();
+  }
+
+  Future<void> _load() async {
     final s = _services!;
     try {
+      final profile = await s.book.profile();
+      final access = {
+        for (final a in Access.values) a: await s.access.state(a),
+      };
       final bytes = await s.book.storedBytes();
       final last = await s.book.lastBackup();
       final cloud = s.cloud.offered ? await s.cloud.isOn() : false;
       final contacts = await s.directory.access();
       if (!mounted) return;
       setState(() {
+        _profile = profile;
+        _access = access;
         _contacts = contacts;
         _bytes = bytes;
         _lastBackup = last;
@@ -61,6 +142,56 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } catch (e) {
       if (mounted) setState(() => _error = 'Settings couldn’t be read.');
     }
+  }
+
+  Future<void> _save(Profile profile) async {
+    try {
+      await _services!.book.saveProfile(profile);
+    } catch (e) {
+      if (mounted) showToast(context, 'That couldn’t be saved. Try again.');
+    }
+  }
+
+  Future<void> _editText({
+    required String title,
+    required String initial,
+    required Profile Function(String) apply,
+  }) async {
+    final text = await askText(context, title: title, initial: initial);
+    if (text == null) return;
+    await _save(apply(text));
+  }
+
+  Future<void> _editStart() async {
+    final picked = await showSheet<(String, StartPlace?)>(
+      context,
+      (_) => _StartSheet(label: _profile!.startLabel),
+    );
+    if (picked == null) return;
+    try {
+      final s = _services!;
+      await s.book.setStart(
+        picked.$1,
+        spot: picked.$2 ?? await findStart(s, picked.$1),
+      );
+    } catch (e) {
+      if (mounted) showToast(context, 'That couldn’t be saved. Try again.');
+    }
+  }
+
+  Future<void> _editHours() async {
+    final hours = await pickWorkHours(context, _profile!.hours);
+    if (hours != null) await _save(_profile!.copyWith(hours: hours));
+  }
+
+  Future<void> _turnOn(Access access) async {
+    final phone = _services!.access;
+    if (_access[access] == AccessState.blocked) {
+      await phone.openSettings();
+      return;
+    }
+    final state = await phone.ask(access);
+    if (mounted) setState(() => _access = {..._access, access: state});
   }
 
   Future<void> _addFromPhone() async {
@@ -172,6 +303,82 @@ class _SettingsScreenState extends State<SettingsScreen> {
             else if (bytes == null)
               const LoadingState()
             else ...[
+              const SectionHeader(title: 'Profile'),
+              SizedBox(height: t.s12),
+              _profileCard(t, _profile!),
+              SizedBox(height: t.s32),
+              const SectionHeader(title: 'Calendar'),
+              SizedBox(height: t.s12),
+              Card2(
+                padding: EdgeInsets.zero,
+                fill: t.bg,
+                border: Border.all(color: t.line, width: t.hairline),
+                child: const CalendarChoiceRow(last: true),
+              ),
+              SizedBox(height: t.s32),
+              const SectionHeader(title: 'Contacts'),
+              SizedBox(height: t.s12),
+              Card2(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    _Row(
+                      key: const Key('settings-contacts-add'),
+                      icon: Icons.sync,
+                      title: 'Add from phone contacts',
+                      body: 'Bring in people who aren’t in your Directory yet.',
+                      onTap: _addFromPhone,
+                    ),
+                    Divider(height: t.hairline, thickness: t.hairline, color: t.line),
+                    _Row(
+                      key: const Key('settings-contacts-push'),
+                      icon: Icons.ios_share,
+                      title: 'Push to phone contacts',
+                      body: 'See what’s new or changed here, then send it to your phone.',
+                      onTap: () => showPushSheet(context),
+                    ),
+                    if (_contacts != ContactsAccess.granted) ...[
+                      Divider(height: t.hairline, thickness: t.hairline, color: t.line),
+                      _Row(
+                        key: const Key('settings-contacts-retry'),
+                        icon: Icons.refresh,
+                        title: 'Retry contact access',
+                        body: _contacts == ContactsAccess.blocked
+                            ? 'Contacts are off for fieldr. Opens your phone’s settings.'
+                            : 'Contacts are off for fieldr. Ask again.',
+                        onTap: _retryContacts,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              SizedBox(height: t.s32),
+              const BriefTimesSection(),
+              SizedBox(height: t.s32),
+              const SectionHeader(title: 'Phone access'),
+              SizedBox(height: t.s12),
+              Card2(
+                padding: EdgeInsets.symmetric(horizontal: t.s16),
+                fill: t.bg,
+                border: Border.all(color: t.line, width: t.hairline),
+                child: Column(
+                  children: [
+                    for (final a in Access.values)
+                      _accessRow(a),
+                  ],
+                ),
+              ),
+              for (final a in Access.values)
+                if (a != Access.contacts &&
+                    !(_access[a] ?? AccessState.allowed).settled) ...[
+                  SizedBox(height: t.s12),
+                  AccessOff(
+                    access: a,
+                    state: _access[a]!,
+                    onRetry: () => _turnOn(a),
+                  ),
+                ],
+              SizedBox(height: t.s32),
               const SectionHeader(title: 'Backup'),
               SizedBox(height: t.s12),
               Card2(
@@ -234,49 +441,163 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
               ],
-              SizedBox(height: t.s32),
-              const SectionHeader(title: 'Contacts'),
-              SizedBox(height: t.s12),
-              Card2(
-                padding: EdgeInsets.zero,
-                child: Column(
-                  children: [
-                    _Row(
-                      key: const Key('settings-contacts-add'),
-                      icon: Icons.sync,
-                      title: 'Add from phone contacts',
-                      body: 'Bring in people who aren’t in your Directory yet.',
-                      onTap: _addFromPhone,
-                    ),
-                    Divider(height: t.hairline, thickness: t.hairline, color: t.line),
-                    _Row(
-                      key: const Key('settings-contacts-push'),
-                      icon: Icons.ios_share,
-                      title: 'Push to phone contacts',
-                      body: 'See what’s new or changed here, then send it to your phone.',
-                      onTap: () => showPushSheet(context),
-                    ),
-                    if (_contacts != ContactsAccess.granted) ...[
-                      Divider(height: t.hairline, thickness: t.hairline, color: t.line),
-                      _Row(
-                        key: const Key('settings-contacts-retry'),
-                        icon: Icons.refresh,
-                        title: 'Retry contact access',
-                        body: _contacts == ContactsAccess.blocked
-                            ? 'Contacts are off for fieldr. Opens your phone’s settings.'
-                            : 'Contacts are off for fieldr. Ask again.',
-                        onTap: _retryContacts,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              SizedBox(height: t.s32),
-              const BriefTimesSection(),
             ],
           ],
         ),
       ),
+    );
+  }
+}
+
+extension on _SettingsScreenState {
+  Widget _accessRow(Access a) {
+    final row = AccessRow(
+      key: Key('settings-access-${a.name}'),
+      access: a,
+      state: _access[a] == AccessState.notAsked
+          ? AccessState.denied
+          : _access[a],
+      last: a == Access.values.last,
+    );
+    if ((_access[a] ?? AccessState.allowed).settled) return row;
+    return Tap(
+      label: AccessText.of[a]!.title,
+      onTap: () => _turnOn(a),
+      child: row,
+    );
+  }
+
+  Widget _profileCard(Tokens t, Profile p) => Card2(
+        padding: EdgeInsets.zero,
+        fill: t.bg,
+        border: Border.all(color: t.line, width: t.hairline),
+        child: Column(
+          children: [
+            FieldRow(
+              key: const Key('settings-name'),
+              icon: Icons.person_outline,
+              label: 'Name',
+              value: p.name,
+              onTap: () => _editText(
+                title: 'Your name',
+                initial: p.name,
+                apply: (v) => p.copyWith(name: v),
+              ),
+            ),
+            FieldRow(
+              key: const Key('settings-signoff'),
+              icon: Icons.draw_outlined,
+              label: 'Sign-off',
+              value: p.signOffOrName,
+              onTap: () => _editText(
+                title: 'How your messages end',
+                initial: p.signOffOrName,
+                apply: (v) => p.copyWith(signOff: v),
+              ),
+            ),
+            FieldRow(
+              key: const Key('settings-domain'),
+              icon: Icons.alternate_email,
+              label: 'Work email',
+              value: p.workDomain.isEmpty ? '' : '@${p.workDomain}',
+              onTap: () => _editText(
+                title: 'Your work email',
+                initial: p.workDomain,
+                apply: (v) => p.copyWith(workDomain: v),
+              ),
+            ),
+            FieldRow(
+              key: const Key('settings-start'),
+              icon: Icons.home_outlined,
+              label: 'Day starts from',
+              value: p.startLabel,
+              onTap: _editStart,
+            ),
+            FieldRow(
+              key: const Key('settings-hours'),
+              icon: Icons.schedule,
+              label: 'Work hours',
+              value: hoursText(p.hours),
+              onTap: _editHours,
+              last: true,
+            ),
+          ],
+        ),
+      );
+}
+
+class _StartSheet extends StatefulWidget {
+  const _StartSheet({required this.label});
+
+  final String label;
+
+  @override
+  State<_StartSheet> createState() => _StartSheetState();
+}
+
+class _StartSheetState extends State<_StartSheet> {
+  late final TextEditingController _text =
+      TextEditingController(text: widget.label);
+  StartPlace? _spot;
+  bool _locating = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _locate() async {
+    setState(() => _locating = true);
+    final spot = await Services.of(context).whereabouts.here(ask: true);
+    if (!mounted) return;
+    setState(() {
+      _locating = false;
+      if (spot != null) {
+        _spot = StartPlace(lat: spot.lat, lng: spot.lng);
+        if (_text.text.trim().isEmpty) _text.text = 'Home';
+      }
+    });
+    if (spot == null) {
+      showToast(context, 'fieldr couldn’t find where you are. Type it in.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Where your day starts', style: t.sectionTitle),
+        SizedBox(height: t.s12),
+        TextField(
+          key: const Key('start-text'),
+          controller: _text,
+          autofocus: true,
+          textCapitalization: TextCapitalization.sentences,
+          style: t.body,
+          decoration: const InputDecoration(hintText: 'Home, or a street address'),
+          onChanged: (_) => setState(() => _spot = null),
+        ),
+        SizedBox(height: t.s12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: _spot != null
+              ? Text('Saved where you are now', style: t.caption)
+              : TextLink(
+                  label: _locating
+                      ? 'Finding where you are…'
+                      : 'Use where I am now',
+                  onTap: _locating ? null : _locate,
+                ),
+        ),
+        SizedBox(height: t.s20),
+        BlackButton(
+          label: 'Save',
+          onTap: () => Navigator.of(context).pop((_text.text, _spot)),
+        ),
+      ],
     );
   }
 }

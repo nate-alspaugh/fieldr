@@ -32,6 +32,7 @@ import 'note_book.dart';
 import 'note_playback.dart';
 import 'note_writers.dart';
 import 'people.dart';
+import 'phone_access.dart';
 import 'remember_writers.dart';
 import 'phone_calendar.dart';
 import 'phone_contacts.dart';
@@ -205,6 +206,7 @@ Future<AppServices> _services() async {
     ),
     drafts: GemmaDraftWriter(model, judge),
     whereabouts: const PhoneWhereabouts(),
+    access: const PermissionPhoneAccess(),
     calendar: calendar,
   );
 }

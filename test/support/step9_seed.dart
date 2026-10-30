@@ -41,7 +41,7 @@ AppServices servicesAt(
       whereabouts: whereabouts,
       openUri: (uri) async {
         h.opened.add(uri);
-        return true;
+        return h.opens;
       },
       now: () => now,
     );

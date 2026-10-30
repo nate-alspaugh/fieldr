@@ -369,10 +369,12 @@ class ContactSync extends StatefulWidget {
     super.key,
     this.incoming,
     this.origin = PersonOrigin.phone,
+    this.doneLabel = 'Open Directory',
   });
 
   final List<IncomingContact>? incoming;
   final PersonOrigin origin;
+  final String doneLabel;
 
   @override
   State<ContactSync> createState() => _ContactSyncState();
@@ -1073,7 +1075,7 @@ class _ContactSyncState extends State<ContactSync> {
         ),
         SizedBox(height: t.s24),
         _ArrowButton(
-          label: 'Open Directory',
+          label: widget.doneLabel,
           onTap: () => Navigator.of(context).pop(),
         ),
         SizedBox(height: t.s24),

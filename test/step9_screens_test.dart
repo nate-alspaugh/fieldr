@@ -150,9 +150,9 @@ void main() {
           servicesAt(h, morning));
       await tester.tap(find.bySemanticsLabel('Directions'));
       await settle(tester);
-      final maps = h.opened.single;
-      expect(maps.scheme, 'geo');
-      expect(maps.queryParameters['q'], contains('Riverside Freight Lines'));
+      final uri = h.opened.single;
+      expect(uri.scheme, 'geo');
+      expect(Uri.decodeComponent(uri.toString()), contains('Riverside Freight Lines'));
     });
 
     testWidgets('a visit row on Your Day opens Visit Prep, not a placeholder',

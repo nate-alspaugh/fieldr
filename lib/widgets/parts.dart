@@ -428,10 +428,16 @@ class IconTile extends StatelessWidget {
 }
 
 class ProgressSegments extends StatelessWidget {
-  const ProgressSegments({super.key, required this.done, required this.total});
+  const ProgressSegments({
+    super.key,
+    required this.done,
+    required this.total,
+    this.color,
+  });
 
   final int done;
   final int total;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -445,7 +451,7 @@ class ProgressSegments extends StatelessWidget {
               duration: motion(context, t.standard),
               height: 5,
               decoration: BoxDecoration(
-                color: i < done ? t.accent : t.surface,
+                color: i < done ? color ?? t.accent : t.surface,
                 borderRadius: BorderRadius.circular(t.rFull),
               ),
             ),

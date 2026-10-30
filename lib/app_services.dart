@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 
-import 'backups.dart';
 import 'brief_desk.dart';
+import 'backups.dart';
 import 'calendar_sync.dart';
 import 'cloud_backup.dart';
 import 'coverage_engine.dart';
@@ -11,6 +11,7 @@ import 'model_readiness.dart';
 import 'note_book.dart';
 import 'note_playback.dart';
 import 'note_writers.dart';
+import 'phone_access.dart';
 import 'remember_writers.dart';
 import 'task_drafts.dart';
 import 'transcriber.dart';
@@ -32,6 +33,7 @@ class AppServices {
     this.tipWriter = const NoTipWriter(),
     BriefDesk? briefs,
     this.whereabouts = const NoWhereabouts(),
+    this.access = const NoPhoneAccess(),
     CalendarSync? calendar,
     this.files = const PlatformBackupFiles(),
     this.cloud = const PhoneCloudBackup(),
@@ -57,10 +59,11 @@ class AppServices {
   final FactKeeper? facts;
   final TipWriter tipWriter;
   final BriefDesk briefs;
+  final Whereabouts whereabouts;
+  final PhoneAccess access;
+  final CalendarSync calendar;
   final DraftWriter drafts;
   final OpenUri openUri;
-  final Whereabouts whereabouts;
-  final CalendarSync calendar;
   final DateTime Function() now;
   final ValueNotifier<DateTime?> showDay = ValueNotifier(null);
   final ValueNotifier<bool> recording = ValueNotifier(false);

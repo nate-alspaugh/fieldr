@@ -38,7 +38,6 @@ class _YourDayScreenState extends State<YourDayScreen> {
   Map<String, NoteSummary> _notes = const {};
   List<NoteSummary> _dayNotes = const [];
   Set<StartStep> _started = const {};
-  String _rep = '';
   AppServices? _services;
   int _loads = 0;
 
@@ -87,7 +86,6 @@ class _YourDayScreenState extends State<YourDayScreen> {
     final people = await book.tasks.people();
     final notes = await book.summaries();
     final started = await book.startSteps();
-    final rep = await book.repName() ?? '';
     final places = await VisitPlace.of(book.archive.directory, [
       for (final t in tasks)
         if (t.kind == TaskKind.visit) t,
@@ -111,7 +109,6 @@ class _YourDayScreenState extends State<YourDayScreen> {
           if (sameDay(n.createdAt, day)) n,
       ];
       _started = started;
-      _rep = rep;
       _places = places;
     });
     if (sameDay(day, _today) && places.values.any((p) => p.spot != null)) {
@@ -295,27 +292,7 @@ class _YourDayScreenState extends State<YourDayScreen> {
                 onTap: _add,
               ),
               SizedBox(width: t.s12),
-              Tap(
-                onTap: () => Navigator.of(context).push(
-                  fieldrRoute<void>((_) => const SettingsScreen()),
-                ),
-                label: 'Settings',
-                child: Container(
-                  width: 52,
-                  height: 52,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: t.ink,
-                    shape: BoxShape.circle,
-                  ),
-                  child: _rep.trim().isEmpty
-                      ? Icon(Icons.person_outline, color: t.onInk)
-                      : Text(
-                          _rep.trim()[0].toUpperCase(),
-                          style: t.heading.copyWith(color: t.onInk),
-                        ),
-                ),
-              ),
+              const SettingsAvatar(size: 52),
             ],
           ),
           SizedBox(height: t.s20),

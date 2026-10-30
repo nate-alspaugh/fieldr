@@ -594,26 +594,35 @@ void main() {
       ..state = ContactsAccess.denied
       ..afterAsk = ContactsAccess.denied;
     await show(tester, const SettingsScreen());
-    expect(find.text('Contacts'), findsOneWidget);
+    Future<void> tapRow(String text) async {
+      await tester.scrollUntilVisible(find.text(text), 200,
+          scrollable: find.byType(Scrollable).first);
+      await tester.ensureVisible(find.text(text));
+      await tester.pump();
+      await tester.tap(find.text(text));
+      await settle(tester);
+    }
+
+    expect(
+      find.byWidgetPredicate((w) => w is SectionHeader && w.title == 'Contacts'),
+      findsOneWidget,
+    );
     expect(find.text('Add from phone contacts'), findsOneWidget);
     expect(find.text('Push to phone contacts'), findsOneWidget);
     expect(find.text('Retry contact access'), findsOneWidget);
-    await tester.tap(find.text('Retry contact access'));
-    await settle(tester);
+    await tapRow('Retry contact access');
     expect(h.contacts.asked, 1);
     expect(find.text('Retry contact access'), findsOneWidget);
 
     h.contacts.afterAsk = ContactsAccess.granted;
     h.contacts.contacts.add(phone('p1', 'Ana Alvarez', company: 'Riverside Freight Lines'));
-    await tester.tap(find.text('Add from phone contacts'));
-    await settle(tester);
+    await tapRow('Add from phone contacts');
     expect(find.text('Who do you work with?'), findsOneWidget);
     await tester.tap(find.bySemanticsLabel('Close'));
     await settle(tester);
     expect(find.text('Retry contact access'), findsNothing);
 
-    await tester.tap(find.text('Push to phone contacts'));
-    await settle(tester);
+    await tapRow('Push to phone contacts');
     expect(find.text('Your phone’s contacts already match the Directory'), findsOneWidget);
   });
 }

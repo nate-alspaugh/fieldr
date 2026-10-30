@@ -86,14 +86,56 @@ class _CalendarChoiceRowState extends State<CalendarChoiceRow> {
   }
 }
 
-class CalendarChoiceSheet extends StatefulWidget {
+class CalendarChoiceSheet extends StatelessWidget {
   const CalendarChoiceSheet({super.key});
 
   @override
-  State<CalendarChoiceSheet> createState() => _CalendarChoiceSheetState();
+  Widget build(BuildContext context) {
+    final t = Tokens.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text('Calendar for visits', style: t.title)),
+            RoundIconButton(
+              icon: Icons.close,
+              label: 'Close',
+              onTap: () => Navigator.of(context).pop(),
+            ),
+          ],
+        ),
+        SizedBox(height: t.s8),
+        Text(
+          calendarChoiceWhy,
+          style: t.secondary.copyWith(fontSize: 16),
+        ),
+        SizedBox(height: t.s20),
+        CalendarChoices(
+          onChoose: (calendar) async {
+            await Services.of(context).calendar.choose(calendar);
+            if (context.mounted) Navigator.of(context).pop();
+          },
+        ),
+      ],
+    );
+  }
 }
 
-class _CalendarChoiceSheetState extends State<CalendarChoiceSheet> {
+const String calendarChoiceWhy =
+    'Visits you plan go into this calendar. Move or delete one there '
+    'and Your Day follows. Nothing else in your calendar is changed.';
+
+class CalendarChoices extends StatefulWidget {
+  const CalendarChoices({super.key, required this.onChoose});
+
+  final ValueChanged<ChosenCalendar?> onChoose;
+
+  @override
+  State<CalendarChoices> createState() => _CalendarChoicesState();
+}
+
+class _CalendarChoicesState extends State<CalendarChoices> {
   List<PhoneCalendarInfo>? _calendars;
   ChosenCalendar? _chosen;
   bool _denied = false;
@@ -120,38 +162,21 @@ class _CalendarChoiceSheetState extends State<CalendarChoiceSheet> {
     });
   }
 
-  Future<void> _choose(ChosenCalendar? calendar) async {
-    await Services.of(context).calendar.choose(calendar);
-    if (mounted) Navigator.of(context).pop();
+  void _pick(ChosenCalendar? calendar) {
+    setState(() => _chosen = calendar);
+    widget.onChoose(calendar);
   }
 
   @override
   Widget build(BuildContext context) {
     final t = Tokens.of(context);
     final calendars = _calendars;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(child: Text('Calendar for visits', style: t.title)),
-            RoundIconButton(
-              icon: Icons.close,
-              label: 'Close',
-              onTap: () => Navigator.of(context).pop(),
-            ),
-          ],
-        ),
-        SizedBox(height: t.s8),
-        Text(
-          'Visits you plan go into this calendar. Move or delete one there '
-          'and Your Day follows. Nothing else in your calendar is changed.',
-          style: t.secondary.copyWith(fontSize: 16),
-        ),
-        SizedBox(height: t.s20),
-        if (calendars == null)
-          const LoadingState()
-        else if (_denied) ...[
+    final chosen = _chosen;
+    if (calendars == null) return const LoadingState();
+    if (_denied) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
           Text(
             'fieldr can’t see your calendars yet.',
             style: t.heading,
@@ -164,28 +189,32 @@ class _CalendarChoiceSheetState extends State<CalendarChoiceSheet> {
           ),
           SizedBox(height: t.s8),
           Center(child: TextLink(label: 'Try again', onTap: _load)),
-        ] else ...[
-          if (calendars.isEmpty)
-            Text(
-              'This phone has no calendar fieldr can write to.',
-              style: t.body.copyWith(color: t.muted),
-            ),
-          for (final c in calendars)
-            _Choice(
-              key: ValueKey('calendar-${c.id}'),
-              title: c.name,
-              detail: c.account,
-              selected: _chosen?.id == c.id,
-              onTap: () => _choose(ChosenCalendar(id: c.id, name: c.name)),
-            ),
-          _Choice(
-            key: const ValueKey('calendar-none'),
-            title: 'Don’t sync visits',
-            detail: 'Visits stay in fieldr only',
-            selected: _chosen == null,
-            onTap: () => _choose(null),
-          ),
         ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (calendars.isEmpty)
+          Text(
+            'This phone has no calendar fieldr can write to.',
+            style: t.body.copyWith(color: t.muted),
+          ),
+        for (final c in calendars)
+          _Choice(
+            key: ValueKey('calendar-${c.id}'),
+            title: c.name,
+            detail: c.account,
+            selected: chosen?.id == c.id,
+            onTap: () => _pick(ChosenCalendar(id: c.id, name: c.name)),
+          ),
+        _Choice(
+          key: const ValueKey('calendar-none'),
+          title: 'Don’t sync visits',
+          detail: 'Visits stay in fieldr only',
+          selected: chosen == null,
+          onTap: () => _pick(null),
+        ),
       ],
     );
   }
