@@ -7,9 +7,19 @@ import '../note_models.dart';
 import '../tasks.dart';
 import '../widgets/parts.dart';
 import '../your_day.dart';
+import 'call_task_page.dart';
 import 'day_parts.dart';
+import 'message_task_page.dart';
+import 'order_task_page.dart';
 import 'pick_day_sheet.dart';
 import 'summary_screen.dart';
+
+Widget taskPageFor(PulledTask task) => switch (task.kind) {
+  TaskKind.call => CallTaskPage(taskId: task.id!),
+  TaskKind.message => MessageTaskPage(taskId: task.id!),
+  TaskKind.order => OrderTaskPage(taskId: task.id!),
+  TaskKind.visit || TaskKind.other => TaskPage(taskId: task.id!),
+};
 
 class TaskPage extends StatefulWidget {
   const TaskPage({super.key, required this.taskId});

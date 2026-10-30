@@ -112,7 +112,7 @@ class _YourDayScreenState extends State<YourDayScreen> {
   Future<void> _open(PulledTask task) async {
     await Navigator.of(
       context,
-    ).push(fieldrRoute<void>((_) => TaskPage(taskId: task.id!)));
+    ).push(fieldrRoute<void>((_) => taskPageFor(task)));
   }
 
   Future<void> _tick(PulledTask task) async {

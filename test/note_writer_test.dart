@@ -19,7 +19,10 @@ class _Turn implements JudgeTurn {
   Future<int> sizeInTokens(String prompt) async => prompt.length ~/ 4;
 
   @override
-  Future<Reply> ask(String prompt) async {
+  Future<Reply> ask(
+    String prompt, {
+    void Function(String piece)? onPiece,
+  }) async {
     judge.prompts.add(prompt);
     await judge.hold?.future;
     return Reply(text: judge.answer, millis: 5, firstTokenMs: 1, outTokens: 20);

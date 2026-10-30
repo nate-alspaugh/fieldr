@@ -29,6 +29,7 @@ import 'note_writers.dart';
 import 'people.dart';
 import 'screens/app_root.dart';
 import 'sherpa_transcriber.dart';
+import 'task_drafts.dart';
 import 'transcriber.dart';
 
 const bool _devScreen =
@@ -128,6 +129,7 @@ Future<AppServices> _services() async {
     askMic: _askMic,
     noteWriter: GemmaNoteWriter(judge),
     topicWriter: GemmaTopicWriter(model, judge),
+    drafts: GemmaDraftWriter(model, judge),
   );
 }
 

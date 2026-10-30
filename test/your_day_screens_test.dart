@@ -337,34 +337,35 @@ void main() {
       expect(find.text('Done'), findsOneWidget);
     });
 
-    testWidgets(
-      'a message opens a placeholder page listing every source note',
-      (tester) async {
-        await tester.runAsync(() async {
-          final a = await h.recordedNote(
-            sentences: const ['dana asked about retread pricing'],
-          );
-          final b = await h.recordedNote(
-            sentences: const ['send dana the retread pricing'],
-            at: h.now.subtract(const Duration(minutes: 30)),
-          );
-          await fromNotes([a, b], day: DateTime(2026, 10, 29));
-        });
-        await show(tester);
-        await tester.tap(find.text('Message Dana Whitfield'));
-        await settle(tester);
-        expect(
-          find.textContaining('The full message page comes in a later update'),
-          findsOneWidget,
+    testWidgets('a message row opens the message page with its note summary', (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        final a = await h.recordedNote(
+          sentences: const ['dana asked about retread pricing'],
+          pulled: const [sampleCompany],
         );
-        expect(find.text('FROM YOUR NOTES'), findsOneWidget);
-        expect(
-          find.text('“email her the retread pricing by friday”  0:08'),
-          findsOneWidget,
+        await h.book.writeSummary(
+          a,
+          title: 'Riverside visit',
+          bullets: const ['Dana wants retread pricing by Friday.'],
         );
-        expect(find.text('“the retread pricing”  0:03'), findsOneWidget);
-      },
-    );
+        final b = await h.recordedNote(
+          sentences: const ['send dana the retread pricing'],
+          at: h.now.subtract(const Duration(minutes: 2)),
+        );
+        await fromNotes([a, b], day: DateTime(2026, 10, 29));
+      });
+      await show(tester);
+      await tester.tap(find.text('Message Dana Whitfield'));
+      await settle(tester);
+      expect(find.text('Dana Whitfield'), findsOneWidget);
+      expect(find.text('WHY THIS MESSAGE'), findsOneWidget);
+      expect(find.text('Picked from your Riverside note'), findsOneWidget);
+      expect(find.byKey(const Key('note-summary')), findsOneWidget);
+      expect(find.text('Dana wants retread pricing by Friday.'), findsOneWidget);
+      expect(find.textContaining('later update'), findsNothing);
+    });
   });
 
   group('19 add to your day', () {

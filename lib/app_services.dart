@@ -1,10 +1,12 @@
 import 'package:flutter/widgets.dart';
 
 import 'coverage_engine.dart';
+import 'hand_off.dart';
 import 'model_readiness.dart';
 import 'note_book.dart';
 import 'note_playback.dart';
 import 'note_writers.dart';
+import 'task_drafts.dart';
 import 'transcriber.dart';
 
 class AppServices {
@@ -18,6 +20,8 @@ class AppServices {
     this.noteWriter = const NoNoteWriter(),
     required this.topicWriter,
     this.readPulled = noPulledItems,
+    this.drafts = const NoDraftWriter(),
+    this.openUri = openOutside,
     DateTime Function()? now,
   }) : now = now ?? DateTime.now;
 
@@ -30,6 +34,8 @@ class AppServices {
   final NoteWriter noteWriter;
   final TopicWriter topicWriter;
   final PulledReader readPulled;
+  final DraftWriter drafts;
+  final OpenUri openUri;
   final DateTime Function() now;
 }
 
