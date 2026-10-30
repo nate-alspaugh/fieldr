@@ -13,6 +13,7 @@ import 'task_calendar.dart';
 import 'tasks.dart';
 import 'your_day.dart';
 import 'screens/recording_screen.dart';
+import 'screens/task_page.dart';
 
 class DevAutoNotes {
   DevAutoNotes({
@@ -39,6 +40,10 @@ class DevAutoNotes {
   ];
 
   static bool get enabled => clips.isNotEmpty;
+
+  static const bool openPages = bool.fromEnvironment('FN_AUTO_PAGES');
+
+  static const String repName = String.fromEnvironment('FN_REP_NAME');
 
   static const bool wrongWeekday = bool.fromEnvironment('FN_WRONG_WEEKDAY');
 
@@ -109,6 +114,7 @@ class DevAutoNotes {
       await Future<void>.delayed(const Duration(seconds: holdSeconds));
       navigator.currentState!.popUntil((r) => r.isFirst);
       await opened;
+      if (openPages) await _openPages(clip, noteId);
     }
     DiagLog.line('=== AUTO NOTES DONE count=${clips.length} ===');
     _exit(0);
@@ -136,6 +142,59 @@ class DevAutoNotes {
       );
     }
   }
+
+  Future<void> _openPages(String clip, String noteId) async {
+    final store = services.book.tasks;
+    for (final id in await _taskIds(noteId)) {
+      final task = await store.task(id);
+      if (task == null ||
+          task.kind == TaskKind.visit ||
+          task.kind == TaskKind.other) {
+        continue;
+      }
+      final page = taskPageFor(task);
+      final sw = Stopwatch()..start();
+      final shown = navigator.currentState!.push(
+        fieldrRoute<void>((_) => page),
+      );
+      DiagLog.line(
+        'FNPAGE open clip=$clip id=$id kind=${task.kind.name} '
+        'page=${page.runtimeType} who="${task.person ?? ''}"',
+      );
+      final until = DateTime.now().add(_writeTimeout);
+      var saved = await store.task(id);
+      while (task.kind != TaskKind.call &&
+          saved?.draft == null &&
+          DateTime.now().isBefore(until)) {
+        await Future<void>.delayed(_poll);
+        saved = await store.task(id);
+      }
+      final order = saved?.order;
+      DiagLog.line(
+        'FNPAGE drafted clip=$clip id=$id kind=${task.kind.name} '
+        'ms=${sw.elapsedMilliseconds} channel=${saved?.draft?.channel.name} '
+        'subject="${saved?.draft?.subject ?? ''}" '
+        'body="${(saved?.draft?.body ?? '').replaceAll('\n', ' / ')}"'
+        '${order == null ? '' : ' item="${order.item}" qty="${order.qty}" '
+                  'shipTo="${order.shipTo}" neededBy=${order.neededBy == null ? '-' : TaskCalendar.iso(order.neededBy!)} '
+                  'teammate=${order.teammateId}'}',
+      );
+      await Future<void>.delayed(const Duration(seconds: holdSeconds));
+      navigator.currentState!.popUntil((r) => r.isFirst);
+      await shown;
+    }
+  }
+
+  Future<List<int>> _taskIds(String noteId) async => [
+    for (final row in await services.book.archive.database.query(
+      'task_sources',
+      columns: ['task_id'],
+      distinct: true,
+      where: 'note_id = ?',
+      whereArgs: [noteId],
+    ))
+      row['task_id']! as int,
+  ];
 
   Future<String> _newNote(Set<String> before) async {
     while (true) {

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app_services.dart';
@@ -5,11 +6,11 @@ import '../app_theme.dart';
 import '../design_parts.dart';
 import '../design_tokens.dart';
 import '../directory.dart';
+import '../hand_off.dart';
 import '../directory_book.dart';
 import '../directory_rules.dart';
 import '../people.dart';
 import '../phone_contacts.dart';
-import '../reach.dart';
 import '../widgets/parts.dart';
 import '../your_day.dart';
 import 'client_screen.dart';
@@ -30,6 +31,12 @@ class DirectoryScreen extends StatefulWidget {
 }
 
 class _DirectoryScreenState extends State<DirectoryScreen> {
+  Future<bool> _handOff(Uri uri) => Services.of(context).openUri(uri);
+
+  bool get _apple =>
+      defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.macOS;
+
   final TextEditingController _search = TextEditingController();
   DirectoryFilter _filter = DirectoryFilter.all;
   DirectoryView? _view;
@@ -390,7 +397,7 @@ class _DirectoryScreenState extends State<DirectoryScreen> {
           onTap: () async {
             if (b.spot == null) {
               await showSpotSheet(context, b);
-            } else if (!await Reach.directions(b) && mounted) {
+            } else if (!await _handOff(HandOff.directions(b, apple: _apple)) && mounted) {
               showToast(context, 'No maps app opened');
             }
           },
@@ -422,19 +429,19 @@ class _DirectoryScreenState extends State<DirectoryScreen> {
           RoundIconButton(
             icon: Icons.call_outlined,
             label: 'Call ${p.name}',
-            onTap: () => Reach.call(p.phone),
+            onTap: () => _handOff(HandOff.dial(p.phone)),
           ),
           SizedBox(width: t.s8),
           RoundIconButton(
             icon: Icons.chat_bubble_outline,
             label: 'Text ${p.name}',
-            onTap: () => Reach.text(p.phone),
+            onTap: () => _handOff(HandOff.textTo(p.phone)),
           ),
         ] else if (p.email.isNotEmpty)
           RoundIconButton(
             icon: Icons.mail_outline,
             label: 'Email ${p.name}',
-            onTap: () => Reach.email(p.email),
+            onTap: () => _handOff(HandOff.emailTo(p.email)),
           ),
       ],
     );

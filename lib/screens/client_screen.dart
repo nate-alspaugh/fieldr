@@ -1,13 +1,14 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../app_services.dart';
 import '../app_theme.dart';
 import '../design_tokens.dart';
 import '../directory.dart';
+import '../hand_off.dart';
 import '../directory_book.dart';
 import '../note_models.dart';
 import '../people.dart';
-import '../reach.dart';
 import '../recording_session.dart';
 import '../task_calendar.dart';
 import '../tasks.dart';
@@ -31,6 +32,12 @@ class ClientScreen extends StatefulWidget {
 }
 
 class _ClientScreenState extends State<ClientScreen> {
+  Future<bool> _handOff(Uri uri) => Services.of(context).openUri(uri);
+
+  bool get _apple =>
+      defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.macOS;
+
   static const Map<Channel, String> _channels = {
     Channel.call: 'Call',
     Channel.text: 'Text',
@@ -134,7 +141,7 @@ class _ClientScreenState extends State<ClientScreen> {
       await showSpotSheet(context, b);
       return;
     }
-    if (!await Reach.directions(b) && mounted) {
+    if (!await _handOff(HandOff.directions(b, apple: _apple)) && mounted) {
       showToast(context, 'No maps app opened');
     }
   }
@@ -311,7 +318,7 @@ class _ClientScreenState extends State<ClientScreen> {
                     label: 'Call',
                     onTap: callable == null
                         ? null
-                        : () => Reach.call(callable.phone),
+                        : () => _handOff(HandOff.dial(callable.phone)),
                   ),
                 ),
               ],

@@ -4,10 +4,10 @@ import '../app_services.dart';
 import '../app_theme.dart';
 import '../design_tokens.dart';
 import '../directory.dart';
+import '../hand_off.dart';
 import '../entry_archive.dart';
 import '../note_models.dart';
 import '../people.dart';
-import '../reach.dart';
 import '../widgets/parts.dart';
 import '../your_day.dart';
 import 'client_screen.dart';
@@ -24,6 +24,8 @@ class ContactScreen extends StatefulWidget {
 }
 
 class _ContactScreenState extends State<ContactScreen> {
+  Future<bool> _handOff(Uri uri) => Services.of(context).openUri(uri);
+
   AppServices? _services;
   Person? _person;
   Business? _business;
@@ -167,7 +169,7 @@ class _ContactScreenState extends State<ContactScreen> {
                   child: ActionTile(
                     icon: Icons.call_outlined,
                     label: 'Call',
-                    onTap: p.phone.isEmpty ? null : () => Reach.call(p.phone),
+                    onTap: p.phone.isEmpty ? null : () => _handOff(HandOff.dial(p.phone)),
                   ),
                 ),
                 SizedBox(width: t.s8),
@@ -175,7 +177,7 @@ class _ContactScreenState extends State<ContactScreen> {
                   child: ActionTile(
                     icon: Icons.chat_bubble_outline,
                     label: 'Text',
-                    onTap: p.phone.isEmpty ? null : () => Reach.text(p.phone),
+                    onTap: p.phone.isEmpty ? null : () => _handOff(HandOff.textTo(p.phone)),
                   ),
                 ),
                 SizedBox(width: t.s8),
@@ -183,7 +185,7 @@ class _ContactScreenState extends State<ContactScreen> {
                   child: ActionTile(
                     icon: Icons.mail_outline,
                     label: 'Email',
-                    onTap: p.email.isEmpty ? null : () => Reach.email(p.email),
+                    onTap: p.email.isEmpty ? null : () => _handOff(HandOff.emailTo(p.email)),
                   ),
                 ),
               ],

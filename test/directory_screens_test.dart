@@ -332,7 +332,10 @@ void main() {
       await settle(tester);
       final b = (await tester.runAsync(() => h.archive.directory.businesses()))!.single;
       expect(b.spot!.source, SpotSource.pin);
-      expect(find.bySemanticsLabel('Directions to Northside Paving'), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel('Directions to Northside Paving'));
+      await settle(tester);
+      expect(h.opened.single.scheme, 'geo');
+      expect(h.opened.single.path, '39.7,-105.0');
     });
 
     testWidgets('push shows the diff first, then pushes the ticked ones',
@@ -450,6 +453,10 @@ void main() {
       expect(find.text('+ Add phone'), findsOneWidget);
       expect(find.text('+ Add email'), findsOneWidget);
       expect(find.text('Worth remembering'), findsNothing);
+      await tester.tap(find.text('Text'));
+      await tester.tap(find.text('Call'));
+      await settle(tester);
+      expect(h.opened, isEmpty);
       await scrollTo(tester, find.text('Save to phone contacts'));
       await tester.tap(find.text('Save to phone contacts'));
       await settle(tester);

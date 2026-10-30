@@ -4,10 +4,12 @@ import 'backups.dart';
 import 'cloud_backup.dart';
 import 'coverage_engine.dart';
 import 'directory_book.dart';
+import 'hand_off.dart';
 import 'model_readiness.dart';
 import 'note_book.dart';
 import 'note_playback.dart';
 import 'note_writers.dart';
+import 'task_drafts.dart';
 import 'transcriber.dart';
 
 class AppServices {
@@ -24,6 +26,8 @@ class AppServices {
     DirectoryBook? directory,
     this.files = const PlatformBackupFiles(),
     this.cloud = const PhoneCloudBackup(),
+    this.drafts = const NoDraftWriter(),
+    this.openUri = openOutside,
     DateTime Function()? now,
   })  : now = now ?? DateTime.now,
         directory = directory ?? DirectoryBook(book: book, now: now);
@@ -40,6 +44,8 @@ class AppServices {
   final DirectoryBook directory;
   final BackupFiles files;
   final CloudSwitch cloud;
+  final DraftWriter drafts;
+  final OpenUri openUri;
   final DateTime Function() now;
 
   late final Backups backups = Backups(book, files);

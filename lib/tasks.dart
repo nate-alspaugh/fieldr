@@ -103,7 +103,148 @@ class ClockTime {
 
 enum TaskStatus { open, done, dismissed }
 
-enum DoneHow { tick, visitRecorded }
+enum DoneHow { tick, visitRecorded, sent, called }
+
+@immutable
+class TaskDraft {
+  const TaskDraft({
+    required this.channel,
+    this.subject = '',
+    required this.body,
+    this.edited = false,
+  });
+
+  final Channel channel;
+  final String subject;
+  final String body;
+  final bool edited;
+
+  bool get isEmpty => subject.trim().isEmpty && body.trim().isEmpty;
+
+  TaskDraft copyWith({
+    Channel? channel,
+    String? subject,
+    String? body,
+    bool? edited,
+  }) =>
+      TaskDraft(
+        channel: channel ?? this.channel,
+        subject: subject ?? this.subject,
+        body: body ?? this.body,
+        edited: edited ?? this.edited,
+      );
+
+  Map<String, Object> toJson() => {
+        'channel': channel.name,
+        'subject': subject,
+        'body': body,
+        'edited': edited,
+      };
+
+  factory TaskDraft.fromJson(Map<String, dynamic> json) => TaskDraft(
+        channel: Channel.values.byName(json['channel'] as String),
+        subject: json['subject'] as String? ?? '',
+        body: json['body'] as String? ?? '',
+        edited: json['edited'] as bool? ?? false,
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      other is TaskDraft &&
+      other.channel == channel &&
+      other.subject == subject &&
+      other.body == body &&
+      other.edited == edited;
+
+  @override
+  int get hashCode => Object.hash(channel, subject, body, edited);
+}
+
+enum OrderField {
+  item('Item'),
+  qty('Qty'),
+  shipTo('Ship to'),
+  neededBy('Needed by');
+
+  const OrderField(this.label);
+
+  final String label;
+}
+
+@immutable
+class OrderForm {
+  const OrderForm({
+    this.item = '',
+    this.qty = '',
+    this.shipTo = '',
+    this.neededBy,
+    this.teammateId,
+  });
+
+  static const OrderForm blank = OrderForm();
+
+  final String item;
+  final String qty;
+  final String shipTo;
+  final DateTime? neededBy;
+  final int? teammateId;
+
+  String text(OrderField field) => switch (field) {
+        OrderField.item => item,
+        OrderField.qty => qty,
+        OrderField.shipTo => shipTo,
+        OrderField.neededBy =>
+          neededBy == null ? '' : TaskCalendar.label(neededBy!),
+      };
+
+  bool said(OrderField field) => text(field).trim().isNotEmpty;
+
+  OrderForm copyWith({
+    String? item,
+    String? qty,
+    String? shipTo,
+    DateTime? Function()? neededBy,
+    int? Function()? teammateId,
+  }) =>
+      OrderForm(
+        item: item ?? this.item,
+        qty: qty ?? this.qty,
+        shipTo: shipTo ?? this.shipTo,
+        neededBy: neededBy == null ? this.neededBy : neededBy(),
+        teammateId: teammateId == null ? this.teammateId : teammateId(),
+      );
+
+  Map<String, Object?> toJson() => {
+        'item': item,
+        'qty': qty,
+        'ship_to': shipTo,
+        'needed_by': neededBy == null ? null : TaskCalendar.iso(neededBy!),
+        'teammate_id': teammateId,
+      };
+
+  factory OrderForm.fromJson(Map<String, dynamic> json) {
+    final neededBy = json['needed_by'] as String?;
+    return OrderForm(
+      item: json['item'] as String? ?? '',
+      qty: json['qty'] as String? ?? '',
+      shipTo: json['ship_to'] as String? ?? '',
+      neededBy: neededBy == null ? null : TaskCalendar.parseIso(neededBy),
+      teammateId: json['teammate_id'] as int?,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is OrderForm &&
+      other.item == item &&
+      other.qty == qty &&
+      other.shipTo == shipTo &&
+      other.neededBy == neededBy &&
+      other.teammateId == teammateId;
+
+  @override
+  int get hashCode => Object.hash(item, qty, shipTo, neededBy, teammateId);
+}
 
 @immutable
 class TaskSource {
@@ -136,6 +277,9 @@ class PulledTask {
     this.doneNote,
     this.notes = '',
     this.listId,
+    this.draft,
+    this.order,
+    this.handedOffAt,
     required this.createdAt,
     required List<TaskSource> sources,
   }) : sources = List.of(sources);
@@ -160,6 +304,9 @@ class PulledTask {
   final String? doneNote;
   final String notes;
   final String? listId;
+  final TaskDraft? draft;
+  final OrderForm? order;
+  final DateTime? handedOffAt;
   final DateTime createdAt;
   final List<TaskSource> sources;
 

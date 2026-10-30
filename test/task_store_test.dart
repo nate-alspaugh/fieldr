@@ -140,4 +140,71 @@ void main() {
     expect(people.single.name, 'Steve Moran');
     expect(people.single.takesOrders, isTrue);
   });
+
+  test('a task page keeps its draft, order form and Sent? state', () async {
+    final first = await note(1);
+    await archive.tasks.saveNote(first, [pricing('email her the retread pricing by friday')]);
+    final id = (await archive.tasks.onDay(DateTime(2026, 10, 30))).single.id!;
+    final fresh = (await archive.tasks.task(id))!;
+    expect(fresh.draft, isNull);
+    expect(fresh.order, isNull);
+    expect(fresh.handedOffAt, isNull);
+
+    const draft = TaskDraft(
+      channel: Channel.email,
+      subject: 'Retread pricing',
+      body: 'Hi Dana,\n\nHere it is.\n\nNate',
+      edited: true,
+    );
+    final order = OrderForm(
+      item: 'drive tires',
+      qty: '8',
+      neededBy: DateTime(2026, 11, 3),
+      teammateId: 4,
+    );
+    await archive.tasks.saveDraft(id, draft);
+    await archive.tasks.saveOrder(id, order);
+    await archive.tasks.setHandedOff(id, thursday);
+    final kept = (await archive.tasks.task(id))!;
+    expect(kept.draft, draft);
+    expect(kept.order, order);
+    expect(kept.order!.said(OrderField.shipTo), isFalse);
+    expect(kept.order!.text(OrderField.neededBy), 'Tue Nov 3');
+    expect(kept.handedOffAt, thursday);
+
+    await archive.tasks.markDone(id, DoneHow.sent);
+    final sent = (await archive.tasks.task(id))!;
+    expect(sent.done, isTrue);
+    expect(sent.doneHow, DoneHow.sent);
+    expect(sent.handedOffAt, isNull);
+    expect(sent.draft, draft);
+  });
+
+  test('Message instead turns a call into a message and drops its draft', () async {
+    final first = await note(1);
+    final call = PulledTask(
+      ref: 'T1',
+      kind: TaskKind.call,
+      checkOnIt: false,
+      person: 'Maya Chen',
+      day: DateTime(2026, 10, 30),
+      bucket: TimeBucket.none,
+      channel: Channel.call,
+      channelWhy: 'handoffs go faster live',
+      what: 'hand off the north territory',
+      why: 'she takes over Monday',
+      createdAt: thursday,
+      sources: const [TaskSource(quote: 'call maya about the handoff')],
+    );
+    await archive.tasks.saveNote(first, [call]);
+    await archive.tasks.saveDraft(
+        call.id!, const TaskDraft(channel: Channel.text, body: 'old'));
+    await archive.tasks.switchToMessage(call.id!, Channel.text);
+    final message = (await archive.tasks.task(call.id!))!;
+    expect(message.kind, TaskKind.message);
+    expect(message.channel, Channel.text);
+    expect(message.channelWhy, '');
+    expect(message.draft, isNull);
+    expect(message.sources.single.quote, 'call maya about the handoff');
+  });
 }

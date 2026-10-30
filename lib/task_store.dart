@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:sqflite/sqflite.dart';
 
 import 'directory_store.dart';
@@ -54,6 +56,9 @@ class TaskStore {
     'done_note': 'done_note TEXT',
     'notes': "notes TEXT NOT NULL DEFAULT ''",
     'list_id': 'list_id TEXT',
+    'draft': 'draft TEXT',
+    'order_form': 'order_form TEXT',
+    'handed_off_at': 'handed_off_at INTEGER',
   };
 
   static Future<void> addColumns(DatabaseExecutor db) async {
@@ -99,6 +104,9 @@ class TaskStore {
     final sources = await _db.query('task_sources',
         where: 'task_id = ?', whereArgs: [id], orderBy: 'said_at_ms');
     final doneHow = row['done_how'] as String?;
+    final draft = row['draft'] as String?;
+    final order = row['order_form'] as String?;
+    final handedOffAt = row['handed_off_at'] as int?;
     return PulledTask(
       ref: ref ?? 'T$id',
       id: id,
@@ -122,6 +130,15 @@ class TaskStore {
       doneNote: row['done_note'] as String?,
       notes: row['notes']! as String,
       listId: row['list_id'] as String?,
+      draft: draft == null
+          ? null
+          : TaskDraft.fromJson(jsonDecode(draft) as Map<String, dynamic>),
+      order: order == null
+          ? null
+          : OrderForm.fromJson(jsonDecode(order) as Map<String, dynamic>),
+      handedOffAt: handedOffAt == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(handedOffAt),
       createdAt:
           DateTime.fromMillisecondsSinceEpoch(row['created_at']! as int),
       sources: [
@@ -183,13 +200,22 @@ class TaskStore {
         'status': task.status.name,
         'notes': task.notes,
         'list_id': task.listId,
+        'draft': task.draft == null ? null : jsonEncode(task.draft!.toJson()),
+        'order_form':
+            task.order == null ? null : jsonEncode(task.order!.toJson()),
+        'handed_off_at': task.handedOffAt?.millisecondsSinceEpoch,
         'created_at': task.createdAt.millisecondsSinceEpoch,
       };
 
   Future<void> markDone(int taskId, DoneHow how, {String? noteId}) =>
       _db.update(
         'tasks',
-        {'status': TaskStatus.done.name, 'done_how': how.name, 'done_note': noteId},
+        {
+          'status': TaskStatus.done.name,
+          'done_how': how.name,
+          'done_note': noteId,
+          'handed_off_at': null,
+        },
         where: "id = ? AND status != 'dismissed'",
         whereArgs: [taskId],
       );
@@ -222,6 +248,40 @@ class TaskStore {
   Future<void> setNotes(int taskId, String notes) => _db.update(
         'tasks',
         {'notes': notes},
+        where: 'id = ?',
+        whereArgs: [taskId],
+      );
+
+  Future<void> saveDraft(int taskId, TaskDraft? draft) => _db.update(
+        'tasks',
+        {'draft': draft == null ? null : jsonEncode(draft.toJson())},
+        where: 'id = ?',
+        whereArgs: [taskId],
+      );
+
+  Future<void> saveOrder(int taskId, OrderForm order) => _db.update(
+        'tasks',
+        {'order_form': jsonEncode(order.toJson())},
+        where: 'id = ?',
+        whereArgs: [taskId],
+      );
+
+  Future<void> setHandedOff(int taskId, DateTime? at) => _db.update(
+        'tasks',
+        {'handed_off_at': at?.millisecondsSinceEpoch},
+        where: 'id = ?',
+        whereArgs: [taskId],
+      );
+
+  Future<void> switchToMessage(int taskId, Channel channel) => _db.update(
+        'tasks',
+        {
+          'kind': TaskKind.message.name,
+          'channel': channel.name,
+          'channel_why': '',
+          'draft': null,
+          'handed_off_at': null,
+        },
         where: 'id = ?',
         whereArgs: [taskId],
       );

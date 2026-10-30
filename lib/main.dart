@@ -33,6 +33,7 @@ import 'phone_contacts.dart';
 import 'places.dart';
 import 'screens/app_root.dart';
 import 'sherpa_transcriber.dart';
+import 'task_drafts.dart';
 import 'transcriber.dart';
 
 const bool _devScreen =
@@ -54,7 +55,12 @@ Future<void> main() async {
   final services = await _services();
   final navigator = GlobalKey<NavigatorState>();
   final speech = services.speech;
-  if (DevAutoNotes.enabled) await services.book.markSetupDone();
+  if (DevAutoNotes.enabled) {
+    await services.book.markSetupDone();
+    if (DevAutoNotes.repName.isNotEmpty) {
+      await services.book.setRepName(DevAutoNotes.repName);
+    }
+  }
   runApp(FieldrApp(services: services, navigator: navigator));
   if (DevAutoNotes.enabled && speech is FeedTranscriber) {
     unawaited(
@@ -172,6 +178,7 @@ Future<AppServices> _services() async {
       contacts: await _phoneContacts(),
       places: DevicePlaces(lookupOff: _noLookup, gpsOff: Platform.isMacOS),
     ),
+    drafts: GemmaDraftWriter(model, judge),
   );
 }
 

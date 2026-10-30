@@ -24,7 +24,7 @@ class _Turn implements JudgeTurn {
   Future<int> sizeInTokens(String prompt) async => prompt.length ~/ 4;
 
   @override
-  Future<Reply> ask(String prompt) async {
+  Future<Reply> ask(String prompt, {void Function(String)? onPiece}) async {
     judge.prompts.add(prompt);
     final asksCompany = prompt.contains('Which customer company');
     return Reply(
