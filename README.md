@@ -37,8 +37,9 @@ First launch shows the welcome, then six setup steps:
 6. The calendar for visits.
 
 Tap the avatar on Your Day for Settings: profile, calendar, contacts (add from or push
-to the phone's contacts, retry contact access), phone access (each permission's state,
-with the same Try again or Open settings), backup and phone cloud backup.
+to the phone's contacts, retry contact access), briefs (on or off, Morning Brief and End
+of Day times), phone access (each permission's state, with the same Try again or Open
+settings), backup and phone cloud backup.
 
 ## Dev builds
 
@@ -49,9 +50,10 @@ with the same Try again or Open settings), backup and phone cloud backup.
 | `FN_MAC_REPLAYS=<n>` | the Mac replay run below |
 | `FN_FEED_WAV=<file>` | Record streams `<files>/<file>` (a copy of a saved clip) in place of the mic, for emulators whose mic hears nothing. Pause does nothing in this mode |
 | `FN_AUTO_NOTES=<a.wav,b.wav>` | skips setup, then records one note per listed clip copy in `<files>` on the default list through the real Recording and Summary screens, waits for the summary, and holds it `FN_AUTO_HOLD_SECONDS` (default 15). Logs the day and section each of the note's tasks landed on (`FNDAY`). Quits after the last one on a Mac |
+| `FN_CALENDAR=<name>` | on start, if no calendar is chosen yet and calendar access is already granted, picks the phone calendar with that name for visits. For test runs that skip setup |
+| `FN_AUTO_PREP=true` | with `FN_AUTO_NOTES`: after the last note, waits for the worth-remembering job, opens Visit Prep for the newest open visit, logs what it shows (`FNPREP`) and saves `prep-shot.png` (top) and `prep-shot-end.png` (scrolled to the end) in `<files>` |
 | `FN_AUTO_PAGES=true` | with `FN_AUTO_NOTES`: after each note, opens the page of each of its call, message and order tasks, waits for the AI draft, and logs it (`FNPAGE`) |
 | `FN_REP_NAME=<name>` | with `FN_AUTO_NOTES`: sets the rep's name that drafts are signed with |
-| `FN_CALENDAR=<name>` | on start, if no calendar is chosen yet and calendar access is already granted, picks the phone calendar with that name for visits. For test runs that skip setup |
 | `FN_WRONG_WEEKDAY=true` | with `FN_AUTO_NOTES`: shifts the weekday of every day the AI names by one, to show the app's weekday check flag it ("Check the day") |
 
 ## Mac test build (dev only, never shipped)
@@ -124,7 +126,8 @@ lib/
 ├── main.dart                   startup: log, old-recording import, services, app
 ├── screens/                    splash, setup, Settings, the 4 tabs, Your Day, Add to Your
 │                               Day, Pick a Day, Nearest first, calendar choice,
-│                               task pages, New Note, Recording, Summary,
+│                               task pages, Visit Prep, Morning Brief, End of Day,
+│                               New Note, Recording, Summary,
 │                               transcript, Entries, lists, topic by voice,
 │                               Directory, sync and CSV import, client and contact
 ├── widgets/parts.dart          the design's shared parts (rows, buttons, sheets)
@@ -155,6 +158,15 @@ lib/
 ├── directory.dart              businesses, map positions, miles, visit counts
 ├── directory_store.dart        people, businesses and note links in the database
 ├── remembered.dart             facts worth remembering, client tips, brief times
+├── remember_writers.dart       worth remembering: an idle-time job after each note that
+│                               keeps facts with the note and words they came from; tips
+├── visit_prep.dart             Visit Prep: last time, open tasks, tips, worth remembering
+├── call_reminders.dart         "Cover on this call" reminders from other notes
+├── briefs.dart                 Morning Brief and End of Day content rules, leave-by,
+│                               driving miles, when a brief shows on open
+├── brief_desk.dart             loads both briefs and hands the next week to the phone
+├── local_brief_notices.dart    the phone's scheduled notifications for the briefs
+├── clients.dart, client_notes.dart  which business a task or note belongs to
 ├── remembered_store.dart       facts, tips, brief times and seen briefs in the database
 ├── directory_rules.dart        business spotting, push diff, CSV columns, Pinned
 ├── directory_book.dart         contacts in and out, places, someone new, companies
@@ -236,6 +248,12 @@ Your Day (the Today tab) on the day they were said for; the rep adds more by voi
 by hand, ticks them done, and plans any day ahead. Visits go into the calendar the
 rep chose and follow moves made there; Nearest first reorders today's visits by
 straight-line distance. Search is not built yet.
+Visit rows open Visit Prep: the last note's summary, open tasks, tips written from
+the client's notes, and facts worth remembering, each linked to its note. The
+Morning Brief and End of Day come as phone notifications at set times (7:30 AM and
+5:30 PM by default) and on the first open in the morning or after 5 PM. "Leave by"
+uses straight-line miles from the start place at 30 mph plus 10 minutes. Brief times live
+under Settings (the avatar on Your Day).
 
 ## Licence
 

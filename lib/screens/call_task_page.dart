@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../app_services.dart';
 import '../app_theme.dart';
+import '../call_reminders.dart';
 import '../design_tokens.dart';
 import '../hand_off.dart';
 import '../tasks.dart';
 import '../widgets/parts.dart';
 import 'message_task_page.dart';
+import 'summary_screen.dart';
 import 'task_page_parts.dart';
 
 class CallTaskPage extends StatefulWidget {
@@ -20,6 +22,7 @@ class CallTaskPage extends StatefulWidget {
 
 class _CallTaskPageState extends State<CallTaskPage> {
   TaskPageData? _data;
+  List<CallReminder> _reminders = const [];
   bool _loaded = false;
 
   @override
@@ -31,11 +34,18 @@ class _CallTaskPageState extends State<CallTaskPage> {
   }
 
   Future<void> _load() async {
-    final data = await TaskPageData.load(
-      Services.of(context).book,
-      widget.taskId,
-    );
-    if (mounted && data != null) setState(() => _data = data);
+    final services = Services.of(context);
+    final data = await TaskPageData.load(services.book, widget.taskId);
+    final reminders = data == null
+        ? const <CallReminder>[]
+        : await CallReminders.load(services.book, data.task,
+            now: services.now());
+    if (mounted && data != null) {
+      setState(() {
+        _data = data;
+        _reminders = reminders;
+      });
+    }
   }
 
   String get _phone => (_data?.person?.phone ?? '').trim();
@@ -172,11 +182,57 @@ class _CallTaskPageState extends State<CallTaskPage> {
           SizedBox(height: t.s24),
           NoteSummaryCard(note: data.note!, now: now),
         ],
+        if (_reminders.isNotEmpty) ...[
+          SizedBox(height: t.s24),
+          SectionHeader(
+            title: 'Cover on this call',
+            trailing:
+                '${_reminders.length} reminder${_reminders.length == 1 ? '' : 's'}',
+          ),
+          for (final (i, r) in _reminders.indexed) _reminder(t, r, i),
+        ],
         SizedBox(height: t.s24),
         const StartNoteButton(),
       ],
     );
   }
+
+  Widget _reminder(Tokens t, CallReminder r, int i) => Tap(
+        key: ValueKey('reminder-$i'),
+        onTap: r.noteId == null
+            ? null
+            : () => Navigator.of(context).push(
+                fieldrRoute<void>((_) => SummaryScreen(noteId: r.noteId!))),
+        label: r.noteId == null ? null : r.title,
+        child: Container(
+          padding: EdgeInsets.symmetric(vertical: t.s16),
+          decoration: BoxDecoration(
+            border: i == _reminders.length - 1
+                ? null
+                : Border(bottom: BorderSide(color: t.line, width: t.hairline)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: EdgeInsets.only(top: t.s4),
+                child: Icon(Icons.lightbulb_outline, size: 20, color: t.muted),
+              ),
+              SizedBox(width: t.s16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(r.title, style: t.rowTitle.copyWith(fontSize: 17)),
+                    SizedBox(height: t.s2),
+                    Text(r.detail, style: t.secondary),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
 
   Widget _bottom(Tokens t, TaskPageData data) {
     final task = data.task;

@@ -11,6 +11,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'app_paths.dart';
 import 'app_services.dart';
 import 'app_theme.dart';
+import 'brief_desk.dart';
 import 'calendar_sync.dart';
 import 'checklist_store.dart';
 import 'cloud_backup.dart';
@@ -25,12 +26,14 @@ import 'feed_transcriber.dart';
 import 'judge_gate.dart';
 import 'judge_model.dart';
 import 'lab.dart';
+import 'local_brief_notices.dart';
 import 'model_readiness.dart';
 import 'note_book.dart';
 import 'note_playback.dart';
 import 'note_writers.dart';
 import 'people.dart';
 import 'phone_access.dart';
+import 'remember_writers.dart';
 import 'phone_calendar.dart';
 import 'phone_contacts.dart';
 import 'places.dart';
@@ -67,6 +70,14 @@ Future<void> main() async {
     }
   }
   runApp(FieldrApp(services: services, navigator: navigator));
+  if (!DevAutoNotes.enabled) unawaited(services.briefs.start());
+  final facts = services.facts;
+  if (facts != null) {
+    services.readiness.addListener(() {
+      if (services.readiness.isReady) unawaited(facts.wake());
+    });
+    unawaited(facts.wake());
+  }
   if (DevAutoNotes.enabled && speech is FeedTranscriber) {
     unawaited(
       DevAutoNotes(
@@ -185,6 +196,13 @@ Future<AppServices> _services() async {
       book: book,
       contacts: await _phoneContacts(),
       places: DevicePlaces(lookupOff: _noLookup, gpsOff: Platform.isMacOS),
+    ),
+    facts: FactKeeper(book: book, writer: GemmaFactWriter(model, judge)),
+    tipWriter: GemmaTipWriter(model, judge),
+    briefs: BriefDesk(
+      book: book,
+      notices: LocalBriefNotices(),
+      whereabouts: const PhoneWhereabouts(),
     ),
     drafts: GemmaDraftWriter(model, judge),
     whereabouts: const PhoneWhereabouts(),

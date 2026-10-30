@@ -12,6 +12,7 @@ import '../profile.dart';
 import '../remembered.dart';
 import 'access_parts.dart';
 import 'backup_actions.dart';
+import 'brief_screens.dart';
 import 'calendar_choice.dart';
 import 'contact_sync.dart';
 import 'profile_parts.dart';
@@ -351,6 +352,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
               ),
+              SizedBox(height: t.s32),
+              const BriefTimesSection(),
               SizedBox(height: t.s32),
               const SectionHeader(title: 'Phone access'),
               SizedBox(height: t.s12),

@@ -13,12 +13,14 @@ import 'message_task_page.dart';
 import 'order_task_page.dart';
 import 'pick_day_sheet.dart';
 import 'summary_screen.dart';
+import 'visit_prep_screen.dart';
 
 Widget taskPageFor(PulledTask task) => switch (task.kind) {
   TaskKind.call => CallTaskPage(taskId: task.id!),
   TaskKind.message => MessageTaskPage(taskId: task.id!),
   TaskKind.order => OrderTaskPage(taskId: task.id!),
-  TaskKind.visit || TaskKind.other => TaskPage(taskId: task.id!),
+  TaskKind.visit => VisitPrepScreen(taskId: task.id!),
+  TaskKind.other => TaskPage(taskId: task.id!),
 };
 
 class TaskPage extends StatefulWidget {

@@ -9,6 +9,7 @@ import 'package:field_note_capture/screens/call_task_page.dart';
 import 'package:field_note_capture/screens/message_task_page.dart';
 import 'package:field_note_capture/screens/order_task_page.dart';
 import 'package:field_note_capture/screens/task_page.dart';
+import 'package:field_note_capture/screens/visit_prep_screen.dart';
 import 'package:field_note_capture/tasks.dart';
 
 import 'support/fakes.dart';
@@ -192,7 +193,7 @@ void main() {
     expect(taskPageFor(of(TaskKind.message)), isA<MessageTaskPage>());
     expect(taskPageFor(of(TaskKind.order)), isA<OrderTaskPage>());
     expect(taskPageFor(of(TaskKind.other)), isA<TaskPage>());
-    expect(taskPageFor(of(TaskKind.visit)), isA<TaskPage>());
+    expect(taskPageFor(of(TaskKind.visit)), isA<VisitPrepScreen>());
   });
 
   group('14 message email', () {

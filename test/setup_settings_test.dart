@@ -11,6 +11,7 @@ import 'package:field_note_capture/phone_access.dart';
 import 'package:field_note_capture/phone_contacts.dart';
 import 'package:field_note_capture/profile.dart';
 import 'package:field_note_capture/screens/app_root.dart';
+import 'package:field_note_capture/screens/brief_host.dart';
 import 'package:field_note_capture/screens/contact_sync.dart';
 import 'package:field_note_capture/screens/home_shell.dart';
 import 'package:field_note_capture/screens/profile_parts.dart';
@@ -369,9 +370,10 @@ void main() {
       await tapText(tester, 'Finish setup');
       await tester.pump(const Duration(seconds: 1));
       await settle(tester);
-      expect(find.byType(HomeShell), findsOneWidget);
-      expect(find.text('Your day'), findsOneWidget);
-      expect(find.bySemanticsLabel('Settings'), findsOneWidget);
+      expect(find.text('Good morning, Nate.'), findsOneWidget);
+      expect(find.byType(BriefHost, skipOffstage: false), findsOneWidget);
+      expect(find.byType(HomeShell, skipOffstage: false), findsOneWidget);
+      expect(find.text('Your day', skipOffstage: false), findsOneWidget);
     });
   });
 
@@ -396,13 +398,25 @@ void main() {
       expect(find.bySemanticsLabel('Work hours: 7:30 AM – 4:00 PM'), findsOneWidget);
       expect(find.text('Not synced'), findsOneWidget);
       expect(find.byKey(const ValueKey('access-off-contacts')), findsNothing);
-      for (final header in ['Profile', 'Calendar', 'Phone access', 'Backup']) {
+      for (final header in [
+        'Profile', 'Calendar', 'Contacts', 'Briefs', 'Phone access', 'Backup',
+      ]) {
         final f = find.byWidgetPredicate(
             (w) => w is SectionHeader && w.title == header);
         await tester.scrollUntilVisible(f, 200,
             scrollable: find.byType(Scrollable).first);
         expect(f, findsOneWidget);
       }
+      for (final key in [
+        'settings-contacts-add', 'settings-contacts-push',
+        'briefs-on', 'brief-time-morning', 'brief-time-endOfDay',
+      ]) {
+        await tester.scrollUntilVisible(find.byKey(Key(key)), -200,
+            scrollable: find.byType(Scrollable).first);
+        expect(find.byKey(Key(key)), findsOneWidget);
+      }
+      expect(find.text('7:30 AM'), findsOneWidget);
+      expect(find.text('5:30 PM'), findsOneWidget);
       await tester.scrollUntilVisible(find.text('Back up to Files'), 200,
           scrollable: find.byType(Scrollable).first);
       expect(find.text('Back up to Files'), findsOneWidget);
