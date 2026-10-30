@@ -49,8 +49,11 @@ With `FN_MAC_REPLAYS` set, the app runs Set up, copy-imports `last-entry.wav` as
 saved note (once per distinct file), replays that note that many times, writes
 `fieldr.log`, and quits. `--dart-define=FN_DB_FILE=<name>.db` gives a test session its
 own database (notes, tasks, people), so earlier sessions' tasks are not offered to the AI.
-A `dev-directory.json` in the app folder seeds the people list once, until the
-Directory exists. Its files live in
+A `dev-directory.json` in the app folder seeds an empty Directory once, through the
+same business spotting as a contact sync. A `dev-phone-contacts.json` there stands in
+for the phone's contacts (read and pushed to), so a Mac run never touches the Mac's
+own Contacts. `--dart-define=FN_NO_LOOKUP=true` turns off the online address lookup.
+Its files live in
 `~/Library/Containers/com.fieldnote.fieldNoteCapture/Data/Library/Application Support/com.fieldnote.fieldNoteCapture/`.
 Put a copy of `gemma-4-E2B-it.litertlm` and a copy of the clip (as `last-entry.wav`)
 there first. The Mac build never downloads the AI model.
@@ -98,7 +101,8 @@ lib/
 ├── main.dart                   startup: log, old-recording import, services, app
 ├── screens/                    splash and setup, the 4 tabs, Your Day, Add to Your
 │                               Day, Pick a Day, task pages, New Note, Recording,
-│                               Summary, transcript, Entries, lists, topic by voice
+│                               Summary, transcript, Entries, lists, topic by voice,
+│                               Directory, sync and CSV import, client and contact
 ├── widgets/parts.dart          the design's shared parts (rows, buttons, sheets)
 ├── app_services.dart           what every screen reads (store, speech, engine, player)
 ├── recording_session.dart      one note being recorded: checks, pause, calls, save
@@ -123,6 +127,11 @@ lib/
 ├── people.dart                 people, their phone-contact card and the name shortlist
 ├── directory.dart              businesses, map positions, miles, visit counts
 ├── directory_store.dart        people, businesses and note links in the database
+├── directory_rules.dart        business spotting, push diff, CSV columns, Pinned
+├── directory_book.dart         contacts in and out, places, someone new, companies
+├── phone_contacts.dart         the phone's contacts (and the dev stand-in file)
+├── places.dart                 online address lookup first, then GPS or a pin
+├── reach.dart                  call, text, email and directions in other apps
 ├── task_store.dart             tasks and their source notes in the database
 ├── your_day.dart               a day's sections (Up next, Later, Anytime, Done,
 │                               Overdue), row wording, getting-started steps
