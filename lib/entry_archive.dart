@@ -9,6 +9,7 @@ import 'app_paths.dart';
 import 'model_config.dart';
 import 'note_book_schema.dart';
 import 'spoken_timeline.dart';
+import 'task_store.dart';
 import 'wav.dart';
 
 class Spoken {
@@ -90,6 +91,8 @@ class EntryArchive {
   final Database _db;
   final Directory root;
 
+  late final TaskStore tasks = TaskStore(_db);
+
   static const String audioFile = 'audio.wav';
   static const String sentencesFile = 'sentences.json';
   static const String wordsFile = 'words.json';
@@ -118,26 +121,27 @@ class EntryArchive {
     final db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: _migrations.length,
+        version: 3,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-        onCreate: (db, version) => _migrate(db, 0, version),
-        onUpgrade: _migrate,
+        onCreate: (db, version) => _converge(db),
+        onUpgrade: (db, from, to) => _converge(db),
       ),
     );
     return EntryArchive._(db, root);
   }
 
-  static const List<void Function(Batch)> _migrations = [
-    _notesAndFiles,
-    NoteBookSchema.create,
-  ];
-
-  static Future<void> _migrate(Database db, int from, int to) async {
+  static Future<void> _converge(Database db) async {
+    final have = {
+      for (final row in await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'table'",
+      ))
+        row['name']! as String,
+    };
     final batch = db.batch();
-    for (var v = from; v < to; v++) {
-      _migrations[v](batch);
-    }
+    if (!have.contains('notes')) _notesAndFiles(batch);
+    if (!have.contains('profile')) NoteBookSchema.create(batch);
     await batch.commit(noResult: true);
+    if (!have.contains('tasks')) await TaskStore.createTables(db);
   }
 
   static void _notesAndFiles(Batch batch) {

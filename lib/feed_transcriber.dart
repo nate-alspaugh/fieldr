@@ -12,7 +12,10 @@ class FeedTranscriber implements Transcriber {
   FeedTranscriber(this._inner, this.wavPath);
 
   final Transcriber _inner;
-  final String wavPath;
+  String wavPath;
+  Future<void> _fed = Future<void>.value();
+
+  Future<void> get fed => _fed;
 
   static const String wavFromEnvironment = String.fromEnvironment(
     'FN_FEED_WAV',
@@ -67,7 +70,7 @@ class FeedTranscriber implements Transcriber {
     DiagLog.line(
       'FNFEED streaming $wavPath ${bytes.length}B in place of the mic',
     );
-    unawaited(_inner.streamPcm(Uint8List.sublistView(bytes, wavHeaderBytes)));
+    _fed = _inner.streamPcm(Uint8List.sublistView(bytes, wavHeaderBytes));
   }
 
   @override

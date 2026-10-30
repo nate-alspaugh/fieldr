@@ -6,6 +6,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:field_note_capture/entry_archive.dart';
 import 'package:field_note_capture/note_book.dart';
 import 'package:field_note_capture/note_models.dart';
+import 'package:field_note_capture/task_store.dart';
 import 'package:field_note_capture/spoken_timeline.dart';
 
 import 'support/fakes.dart';
@@ -208,7 +209,42 @@ void main() {
     final notes = await book.summaries();
     expect(notes.single.title, 'Imported recording');
     expect(notes.single.kind, NoteKind.quick);
-    expect(await archive.database.getVersion(), 2);
+    expect(await archive.database.getVersion(), 3);
+    expect(await archive.tasks.openTasks(today: DateTime(2026, 10, 29), now: DateTime(2026, 10, 29)), isEmpty);
+    await archive.close();
+    await home.delete(recursive: true);
+  });
+
+  test('a step 2 database at version 2 gains the note book tables', () async {
+    final home = await Directory.systemTemp.createTemp('fieldr-v2-');
+    final path = '${home.path}/fieldr.db';
+    final v2 = await databaseFactoryFfiNoIsolate.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 2,
+        onCreate: (db, _) async {
+          await db.execute('CREATE TABLE notes (id TEXT PRIMARY KEY, title TEXT NOT NULL, origin TEXT NOT NULL, created_at INTEGER NOT NULL)');
+          await db.execute('CREATE TABLE note_files (note_id TEXT NOT NULL REFERENCES notes (id), name TEXT NOT NULL, bytes INTEGER NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY (note_id, name))');
+          await db.execute('CREATE TABLE imports (source TEXT PRIMARY KEY, note_id TEXT NOT NULL REFERENCES notes (id), imported_at INTEGER NOT NULL)');
+          await TaskStore.createTables(db);
+          await db.insert('notes', {'id': 'import-abc', 'title': 'Imported recording', 'origin': 'imported', 'created_at': 1});
+          await db.insert('note_files', {'note_id': 'import-abc', 'name': 'audio.wav', 'bytes': 44 + 32000, 'sha256': 'x'});
+          await db.insert('people', {'name': 'Karen Liu'});
+        },
+      ),
+    );
+    await v2.close();
+    final archive = await EntryArchive.open(
+      factory: databaseFactoryFfiNoIsolate,
+      path: path,
+      root: home,
+    );
+    final book = NoteBook(archive);
+    await book.ensureSeeded();
+    expect((await book.summaries()).single.title, 'Imported recording');
+    expect([for (final p in await archive.tasks.people()) p.name], ['Karen Liu']);
+    expect(await book.lists(), isNotEmpty);
+    expect(await archive.database.getVersion(), 3);
     await archive.close();
     await home.delete(recursive: true);
   });

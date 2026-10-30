@@ -18,6 +18,7 @@ import 'package:field_note_capture/note_models.dart';
 import 'package:field_note_capture/note_playback.dart';
 import 'package:field_note_capture/note_writers.dart';
 import 'package:field_note_capture/spoken_timeline.dart';
+import 'package:field_note_capture/tasks.dart';
 import 'package:field_note_capture/transcriber.dart';
 
 class FakeSpeech implements Transcriber {
@@ -145,6 +146,8 @@ class FakeEngine implements CoverageEngine {
   final Map<String, String> answers;
   int checks = 0;
   final List<List<String>> asked = [];
+  final List<TaskAsk> taskAsks = [];
+  TaskReply Function(TaskAsk ask) replyTasks = (_) => TaskReply.none;
 
   @override
   String get name => 'fake';
@@ -153,10 +156,16 @@ class FakeEngine implements CoverageEngine {
   Future<void> begin(List<ChecklistItem> items) async {}
 
   @override
-  Future<CheckResult> check(String transcript, List<ChecklistItem> items) async {
+  Future<CheckResult> check(
+    String transcript,
+    List<ChecklistItem> items, {
+    TaskAsk? tasks,
+  }) async {
     checks++;
     asked.add([for (final i in items) i.label]);
+    if (tasks != null) taskAsks.add(tasks);
     return CheckResult(
+      tasks: tasks == null ? TaskReply.none : replyTasks(tasks),
       hits: [
         for (final item in items)
           if (answers[item.label] case final quote?)

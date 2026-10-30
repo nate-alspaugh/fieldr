@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -11,17 +13,20 @@ import 'app_services.dart';
 import 'app_theme.dart';
 import 'checklist_store.dart';
 import 'cloud_backup.dart';
+import 'dev_auto_notes.dart';
 import 'diag_log.dart';
 import 'engine_choice.dart';
 import 'entry_archive.dart';
 import 'entry_screen.dart';
 import 'feed_transcriber.dart';
+import 'judge_gate.dart';
 import 'judge_model.dart';
 import 'lab.dart';
 import 'model_readiness.dart';
 import 'note_book.dart';
 import 'note_playback.dart';
 import 'note_writers.dart';
+import 'people.dart';
 import 'screens/app_root.dart';
 import 'sherpa_transcriber.dart';
 import 'transcriber.dart';
@@ -35,13 +40,27 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await DiagLog.init();
   await _importLastEntry();
+  await _seedDevDirectory();
   await _applyCloudBackup();
   await FlutterEdgeAi.initialize(inferenceEngines: const [LiteRtLmEngine()]);
   if (_devScreen) {
     runApp(const DevApp());
     return;
   }
-  runApp(FieldrApp(services: await _services()));
+  final services = await _services();
+  final navigator = GlobalKey<NavigatorState>();
+  final speech = services.speech;
+  if (DevAutoNotes.enabled) await services.book.markSetupDone();
+  runApp(FieldrApp(services: services, navigator: navigator));
+  if (DevAutoNotes.enabled && speech is FeedTranscriber) {
+    unawaited(
+      DevAutoNotes(
+        services: services,
+        feed: speech,
+        navigator: navigator,
+      ).run(),
+    );
+  }
 }
 
 Future<void> _importLastEntry() async {
@@ -51,6 +70,22 @@ Future<void> _importLastEntry() async {
     DiagLog.line('FNIMPORT ${result.outcome.name} note=${result.noteId}');
   } catch (e) {
     DiagLog.line('FNIMPORT failed: $e');
+  }
+}
+
+Future<void> _seedDevDirectory() async {
+  try {
+    final archive = await EntryArchive.forApp();
+    final file = File('${archive.root.path}/dev-directory.json');
+    if (!file.existsSync()) return;
+    final people = [
+      for (final json in jsonDecode(file.readAsStringSync()) as List)
+        Person.fromJson(json as Map<String, dynamic>),
+    ];
+    final added = await archive.tasks.seedPeople(people);
+    DiagLog.line('FNPEOPLE dev seed added=$added of ${people.length}');
+  } catch (e) {
+    DiagLog.line('FNPEOPLE dev seed failed: $e');
   }
 }
 
@@ -65,7 +100,8 @@ Future<void> _applyCloudBackup() async {
 Future<AppServices> _services() async {
   final book = NoteBook(await EntryArchive.forApp());
   await book.ensureSeeded(legacy: await ChecklistStore().load());
-  final Transcriber speech = FeedTranscriber.wavFromEnvironment.isEmpty
+  final Transcriber speech =
+      FeedTranscriber.wavFromEnvironment.isEmpty && !DevAutoNotes.enabled
       ? SherpaTranscriber()
       : FeedTranscriber(
           SherpaTranscriber(),
@@ -73,6 +109,7 @@ Future<AppServices> _services() async {
           '${FeedTranscriber.wavFromEnvironment}',
         );
   final model = JudgeModel();
+  final judge = JudgeGate(model);
   final readiness = ModelReadiness(
     prepareSpeech: (progress) async {
       if (!await speech.init(onDownload: progress)) {
@@ -86,10 +123,11 @@ Future<AppServices> _services() async {
     book: book,
     readiness: readiness,
     speech: speech,
-    engine: buildEngine(model),
+    engine: buildEngine(judge),
     playback: NotePlayback(JustAudioOut()),
     askMic: _askMic,
-    topicWriter: GemmaTopicWriter(model),
+    noteWriter: GemmaNoteWriter(judge),
+    topicWriter: GemmaTopicWriter(model, judge),
   );
 }
 
@@ -107,12 +145,14 @@ Future<MicAccess> _askMic() async {
 }
 
 class FieldrApp extends StatelessWidget {
-  const FieldrApp({super.key, required this.services});
+  const FieldrApp({super.key, required this.services, this.navigator});
 
   final AppServices services;
+  final GlobalKey<NavigatorState>? navigator;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
+    navigatorKey: navigator,
     title: 'fieldr',
     debugShowCheckedModeBanner: false,
     theme: fieldrTheme(),

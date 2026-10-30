@@ -16,8 +16,11 @@ import 'judge_model.dart';
 import 'lab.dart';
 import 'model_config.dart';
 import 'diag_log.dart';
+import 'people.dart';
 import 'recording_control.dart';
 import 'sherpa_transcriber.dart';
+import 'task_calendar.dart';
+import 'tasks.dart';
 import 'transcriber.dart';
 import 'wav.dart';
 
@@ -49,6 +52,16 @@ class _EntryScreenState extends State<EntryScreen> {
   final List<Spoken> _spoken = [];
   final List<_Snapshot> _snapshots = [];
 
+  final PulledSoFar _pulled = PulledSoFar();
+  final List<int> _sentenceEndMs = [];
+  List<PulledTask> _book = const [];
+  List<Person> _directory = const [];
+  List<String> _recentPeople = const [];
+  TaskCalendar _calendar = TaskCalendar(DateTime.now());
+  int _taskedSentences = 0;
+  int _taskedChars = 0;
+  int _nextRef = 1;
+
   Timer? _judgeTimer;
   bool _judging = false;
   bool _watching = false;
@@ -62,6 +75,8 @@ class _EntryScreenState extends State<EntryScreen> {
   static const Duration _judgeInterval = Duration(milliseconds: 250);
   static const int _macReplays = int.fromEnvironment('FN_MAC_REPLAYS');
   static const int _minJudgeChars = 12;
+  static const int _bookShown = 8;
+  static const int _openShown = 12;
 
   bool _replaying = false;
   bool _finalising = false;
@@ -88,6 +103,7 @@ class _EntryScreenState extends State<EntryScreen> {
     _control.dispose();
     _asr.dispose();
     _model.dispose();
+    _pulled.dispose();
     for (final c in _labelControllers.values) {
       c.dispose();
     }
@@ -194,17 +210,41 @@ class _EntryScreenState extends State<EntryScreen> {
   void _resetEntry(CoverageChecklist checklist) {
     _spoken.clear();
     _snapshots.clear();
+    _sentenceEndMs.clear();
+    _pulled.clear();
+    _taskedSentences = 0;
+    _taskedChars = 0;
     _checked = '';
     _clockLeadMs = 0;
     checklist.clear();
   }
 
-  Future<void> _beginWatching(CoverageChecklist checklist) async {
+  Future<void> _beginWatching(
+    CoverageChecklist checklist, {
+    DateTime? noteDay,
+  }) async {
     final sw = Stopwatch()..start();
     await _engine.begin(checklist.items);
+    _calendar = TaskCalendar(noteDay ?? DateTime.now());
+    try {
+      final archive = await EntryArchive.forApp();
+      _directory = await archive.tasks.people();
+      _book = await archive.tasks
+          .openTasks(today: _calendar.today, now: DateTime.now());
+      _recentPeople = await archive.tasks.recentPeople();
+    } catch (e) {
+      DiagLog.line('FNTASK book failed: $e');
+      _directory = const [];
+      _book = const [];
+      _recentPeople = const [];
+    }
+    _nextRef = _book.length + 1;
     _watching = true;
     DiagLog.line('FNENGINE begin engine=${_engine.name} '
         '${sw.elapsedMilliseconds}ms');
+    DiagLog.line('FNCAL today=${TaskCalendar.iso(_calendar.today)} '
+        'people=${_directory.length} openTasks=${_book.length} '
+        '${[for (final t in _book) t.promptLine]}');
   }
 
   Future<void> _start() async {
@@ -265,18 +305,19 @@ class _EntryScreenState extends State<EntryScreen> {
     _judgeTimer = null;
     await _asr.stop();
     await _control.hide();
-    await _saveRecording();
+    final noteId = await _saveRecording();
     await _finishEntry();
     final checklist = _checklist;
+    if (noteId != null) await _saveTasks(noteId);
     if (!mounted) return;
     setState(() => _phase = _Phase.ready);
     DiagLog.line('=== ENTRY END judged=$_judged '
         'covered=${checklist?.coveredCount} ===');
   }
 
-  Future<void> _saveRecording() async {
+  Future<String?> _saveRecording() async {
     final pcm = _asr.takePcm;
-    if (pcm.isEmpty) return;
+    if (pcm.isEmpty) return null;
     final words = _asr.words;
     try {
       final archive = await EntryArchive.forApp();
@@ -289,8 +330,24 @@ class _EntryScreenState extends State<EntryScreen> {
           'audio=${pcm.length + wavHeaderBytes}B '
           '${(pcm.length / 2 / ModelConfig.sampleRate).toStringAsFixed(1)}s '
           'sentences=${_spoken.length} words=${words.length}');
+      return noteId;
     } catch (e) {
       DiagLog.line('FNARCH save failed: $e');
+      return null;
+    }
+  }
+
+  Future<void> _saveTasks(String noteId) async {
+    if (_pulled.count == 0) return;
+    try {
+      final archive = await EntryArchive.forApp();
+      await archive.tasks.saveNote(noteId, _pulled.tasks);
+      for (final task in _pulled.tasks) {
+        DiagLog.line('FNTASKSAVED ${task.ref} id=${task.id} '
+            'notes=${await archive.tasks.sourceNotes(task.id!)}');
+      }
+    } catch (e) {
+      DiagLog.line('FNTASK save failed note=$noteId: $e');
     }
   }
 
@@ -334,10 +391,100 @@ class _EntryScreenState extends State<EntryScreen> {
           'covered=${item.status == Coverage.covered} '
           'quote="${item.evidence ?? ''}"');
     }
+    DiagLog.line('FNTASKS final count=${_pulled.count}');
+    for (final task in _pulled.tasks) {
+      DiagLog.line('FNTASKFINAL ${_describe(task)}');
+    }
   }
 
-  void _rememberSentence(String sentence, double atSec) =>
-      _spoken.add(Spoken(atSec: atSec, text: sentence));
+  void _rememberSentence(String sentence, double atSec) {
+    _spoken.add(Spoken(atSec: atSec, text: sentence));
+    _sentenceEndMs.add(_nowMs);
+  }
+
+  TaskAsk? _taskAsk() {
+    if (_spoken.length <= _taskedSentences) return null;
+    final committed = _asr.committedText;
+    if (committed.length <= _taskedChars) return null;
+    final newPart = committed.substring(_taskedChars).trim();
+    if (newPart.isEmpty) return null;
+    final people = NameShortlist.build(
+      directory: _directory,
+      transcript: committed,
+      pickedEarlier: [
+        for (final t in _pulled.tasks)
+          if (t.person != null) t.person!,
+      ],
+      recent: _recentPeople,
+    );
+    final names = {for (final p in people) p.name};
+    final fromBook = [
+      for (final t in _book.reversed)
+        if (!_pulled.tasks.contains(t) &&
+            (t.person == null || names.contains(t.person)))
+          t,
+    ].take(_bookShown).toList().reversed;
+    final open = [...fromBook, ..._pulled.tasks];
+    return TaskAsk(
+      calendar: _calendar,
+      people: people,
+      open: open.length > _openShown
+          ? open.sublist(open.length - _openShown)
+          : open,
+      newPart: newPart,
+    );
+  }
+
+  void _applyTasks(TaskReply reply, TaskAsk ask, int landedAt, int sentences) {
+    final endedAt = _sentenceEndMs[sentences - 1];
+    String timing(String quote) {
+      final said = _asr.spokenAtMs(quote);
+      return 'sentenceEndAt=${endedAt}ms shownAt=${landedAt}ms '
+          'afterSentence=${landedAt - endedAt}ms'
+          '${said == null ? '' : ' saidAt=${said}ms afterSpeech=${landedAt - said}ms'}';
+    }
+
+    for (final line in reply.lines) {
+      final task = TaskDesk.resolve(
+        line: line,
+        ask: ask,
+        ref: 'T${_nextRef++}',
+        quote: line.quote,
+        saidAtMs: _asr.spokenAtMs(line.quote),
+        now: DateTime.now(),
+      );
+      _pulled.add(task);
+      DiagLog.line('FNTASK new ${_describe(task)} ${timing(line.quote)} '
+          'rawDay="${line.day}" rawTime="${line.time}" '
+          'rawPerson="${line.person}" rawKind="${line.kind}" '
+          'rawChannel="${line.channel}"');
+    }
+    for (final same in reply.same) {
+      final task = ask.open.where((t) => t.ref == same.ref).firstOrNull;
+      if (task == null) {
+        DiagLog.line('FNTASK rejected unknown ${same.ref} quote="${same.quote}"');
+        continue;
+      }
+      _pulled.merged(
+        task,
+        TaskSource(quote: same.quote, saidAtMs: _asr.spokenAtMs(same.quote)),
+      );
+      DiagLog.line('FNTASK same ${task.ref} id=${task.id} '
+          'quote="${same.quote}" ${timing(same.quote)}');
+    }
+    for (final why in reply.rejected) {
+      DiagLog.line('FNTASK rejected $why');
+    }
+  }
+
+  static String _describe(PulledTask t) => '${t.ref} id=${t.id} '
+      'kind=${t.kind.name} checkOnIt=${t.checkOnIt} '
+      'who="${t.person ?? ''}" personId=${t.personId} '
+      'day=${TaskCalendar.iso(t.day)} bucket=${t.bucket.name} '
+      'time=${t.at ?? 'anytime'} channel=${t.channel?.name ?? '-'} '
+      'channelWhy="${t.channelWhy}" what="${t.what}" why="${t.why}" '
+      'checkThis=${t.checkThis} '
+      'quotes=${[for (final s in t.sources) '"${s.quote}"@${s.saidAtMs}']}';
 
   void _note(String text) {
     if (_snapshots.isNotEmpty && _snapshots.last.text == text) return;
@@ -363,21 +510,28 @@ class _EntryScreenState extends State<EntryScreen> {
       for (final item in checklist.items)
         if (!item.isBlank) item,
     ];
-    if (items.isEmpty) return;
 
     final full = _asr.transcript.value.trim();
     _note(full);
     if (full.isEmpty) return;
-    if (!force) {
+    final ask = _taskAsk();
+    if (items.isEmpty && ask == null) return;
+    if (!force && ask == null) {
       if (full == _checked) return;
       if (_delta(full).trim().length < _minJudgeChars) return;
     }
 
     _judging = true;
     _checked = full;
+    final sentences = _spoken.length;
+    final committedChars = _asr.committedText.length;
     try {
-      final result = await _engine.check(full, items);
+      final result = await _engine.check(full, items, tasks: ask);
       _judged++;
+      if (ask != null) {
+        _taskedSentences = sentences;
+        _taskedChars = committedChars;
+      }
       if (!mounted) return;
       final landedAt = _nowMs;
       setState(() {
@@ -385,6 +539,7 @@ class _EntryScreenState extends State<EntryScreen> {
         for (final applied in applyCheck(checklist, result.hits, full)) {
           _logApplied(applied, landedAt);
         }
+        if (ask != null) _applyTasks(result.tasks, ask, landedAt, sentences);
       });
     } catch (e) {
       DiagLog.line('FNCHECK failed: $e');
@@ -473,7 +628,7 @@ class _EntryScreenState extends State<EntryScreen> {
     DiagLog.line('=== REPLAY START audio=${seconds.toStringAsFixed(1)}s '
         'engine=${_engine.name} '
         'note=${note.id} sha256=${note.audioSha256} ===');
-    await _beginWatching(checklist);
+    await _beginWatching(checklist, noteDay: note.createdAt);
     _clock
       ..reset()
       ..start();
@@ -484,6 +639,7 @@ class _EntryScreenState extends State<EntryScreen> {
     _judgeTimer = null;
     await _asr.stop();
     await _finishEntry();
+    await _saveTasks(note.id);
     if (!mounted) return;
     setState(() => _replaying = false);
     DiagLog.line('=== REPLAY END judged=$_judged '
@@ -558,6 +714,7 @@ class _EntryScreenState extends State<EntryScreen> {
                               onPressed: _addItem,
                             ),
                           ),
+                        if (_pulled.count > 0) _pulledSoFar(),
                         if (_phase == _Phase.recording || _replaying)
                           _liveWell(),
                       ],
@@ -716,6 +873,63 @@ class _EntryScreenState extends State<EntryScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _pulledSoFar() {
+    final t = Tokens.of(context);
+    return Padding(
+      padding: EdgeInsets.only(top: t.s12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          MicroLabel('pulled so far · ${_pulled.count}'),
+          SizedBox(height: t.labelGap),
+          for (final task in _pulled.tasks) _pulledRow(task),
+        ],
+      ),
+    );
+  }
+
+  Widget _pulledRow(PulledTask task) {
+    final t = Tokens.of(context);
+    final when = [
+      TaskCalendar.label(task.day),
+      task.at?.toString() ?? 'Anytime',
+      if (task.channel != null) task.channel!.name,
+      if (task.checkThis) 'check this',
+    ].join(' · ');
+    return Padding(
+      padding: EdgeInsets.only(bottom: t.s8),
+      child: Plane(
+        fill: t.surface,
+        radius: BorderRadius.circular(t.rLg),
+        shadows: t.e2,
+        rim: t.rimAlpha,
+        padding: EdgeInsets.fromLTRB(t.s16, t.s12, t.s16, t.s12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              [
+                if (task.checkOnIt) 'Check on',
+                task.kind.label,
+                if (task.person != null) task.person!,
+              ].join(' · '),
+              style: t.bodyStrong,
+            ),
+            Text(task.what, style: t.body),
+            Text(when, style: t.caption),
+            SizedBox(height: t.s8),
+            Text(
+              '"${task.sources.last.quote}"',
+              style: t.data.copyWith(color: t.ink2),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
       ),
     );
   }

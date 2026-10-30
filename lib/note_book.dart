@@ -6,8 +6,11 @@ import 'package:sqflite/sqflite.dart';
 import 'checklist_source.dart';
 import 'coverage_checklist.dart';
 import 'entry_archive.dart';
+import 'live_tasks.dart';
 import 'note_models.dart';
 import 'spoken_timeline.dart';
+import 'task_store.dart';
+import 'tasks.dart';
 
 enum EntryFilter { all, visits, quick, openItems }
 
@@ -373,17 +376,27 @@ class NoteBook extends ChangeNotifier {
         'undone_at': now,
         'prompt_version': promptVersion,
       });
+      final taskId = LiveTasks.taskIdOf(item);
+      if (taskId != null) {
+        await TaskStore.setStatus(txn, taskId, TaskStatus.dismissed);
+      }
     });
     notifyListeners();
   }
 
   Future<void> restoreItem(PulledItem item) async {
-    await _db.update(
-      'pulled_items',
-      {'undone_at': null},
-      where: 'id = ?',
-      whereArgs: [item.id],
-    );
+    await _db.transaction((txn) async {
+      await txn.update(
+        'pulled_items',
+        {'undone_at': null},
+        where: 'id = ?',
+        whereArgs: [item.id],
+      );
+      final taskId = LiveTasks.taskIdOf(item);
+      if (taskId != null) {
+        await TaskStore.setStatus(txn, taskId, TaskStatus.open);
+      }
+    });
     notifyListeners();
   }
 
@@ -412,6 +425,7 @@ class NoteBook extends ChangeNotifier {
               '(${List.filled(kinds.length, '?').join(', ')})',
           whereArgs: [noteId, ...kinds],
         );
+        await TaskStore.dismissFromNote(txn, noteId);
       }
     });
     notifyListeners();

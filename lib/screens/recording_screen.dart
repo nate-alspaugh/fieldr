@@ -12,10 +12,16 @@ import 'item_sheets.dart';
 import 'summary_screen.dart';
 
 class RecordingScreen extends StatefulWidget {
-  const RecordingScreen({super.key, required this.list, this.lockedClient});
+  const RecordingScreen({
+    super.key,
+    required this.list,
+    this.lockedClient,
+    this.finishAfter,
+  });
 
   final TalkingPointList? list;
   final String? lockedClient;
+  final Future<void> Function()? finishAfter;
 
   @override
   State<RecordingScreen> createState() => _RecordingScreenState();
@@ -44,7 +50,7 @@ class _RecordingScreenState extends State<RecordingScreen> {
       now: services.now,
     )..addListener(_onChange);
     _session = session;
-    WidgetsBinding.instance.addPostFrameCallback((_) => session.start());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _start(session));
   }
 
   @override
@@ -57,6 +63,14 @@ class _RecordingScreenState extends State<RecordingScreen> {
     }
     _control.dispose();
     super.dispose();
+  }
+
+  Future<void> _start(RecordingSession session) async {
+    await session.start();
+    final finishAfter = widget.finishAfter;
+    if (finishAfter == null) return;
+    await finishAfter();
+    if (mounted && session.isOpen) await _finish();
   }
 
   void _onLockScreenStop() {
