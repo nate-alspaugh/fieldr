@@ -4,15 +4,27 @@ import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
 
 import 'design_tokens.dart';
 import 'diag_log.dart';
+import 'entry_archive.dart';
 import 'entry_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await DiagLog.init();
+  await _importLastEntry();
   await FlutterEdgeAi.initialize(
     inferenceEngines: const [LiteRtLmEngine()],
   );
   runApp(const FieldNoteApp());
+}
+
+Future<void> _importLastEntry() async {
+  try {
+    final archive = await EntryArchive.forApp();
+    final result = await archive.importLastEntry();
+    DiagLog.line('FNIMPORT ${result.outcome.name} note=${result.noteId}');
+  } catch (e) {
+    DiagLog.line('FNIMPORT failed: $e');
+  }
 }
 
 class FieldNoteApp extends StatelessWidget {

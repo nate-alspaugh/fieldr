@@ -2,9 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:path_provider/path_provider.dart';
+import 'package:crypto/crypto.dart';
+import 'package:sqflite/sqflite.dart';
 
-import 'diag_log.dart';
+import 'app_paths.dart';
+import 'model_config.dart';
+import 'spoken_timeline.dart';
 import 'wav.dart';
 
 class Spoken {
@@ -12,76 +15,313 @@ class Spoken {
 
   final double atSec;
   final String text;
+
+  Map<String, Object> toJson() => {'at': atSec, 'text': text};
+}
+
+enum NoteOrigin { recorded, imported }
+
+class Note {
+  const Note({
+    required this.id,
+    required this.title,
+    required this.origin,
+    required this.createdAt,
+    required this.audioBytes,
+    required this.audioSha256,
+  });
+
+  final String id;
+  final String title;
+  final NoteOrigin origin;
+  final DateTime createdAt;
+  final int audioBytes;
+  final String audioSha256;
+
+  double get audioSeconds => audioBytes <= wavHeaderBytes
+      ? 0
+      : (audioBytes - wavHeaderBytes) / 2 / ModelConfig.sampleRate;
+}
+
+class _StoredFile {
+  const _StoredFile({
+    required this.name,
+    required this.bytes,
+    required this.sha256,
+  });
+
+  final String name;
+  final int bytes;
+  final String sha256;
+}
+
+class WriteOnceViolation implements Exception {
+  const WriteOnceViolation(this.path);
+
+  final String path;
+
+  @override
+  String toString() => 'WriteOnceViolation: $path is already written';
+}
+
+class ImportMismatch implements Exception {
+  const ImportMismatch(this.original, this.copy);
+
+  final String original;
+  final String copy;
+
+  @override
+  String toString() => 'ImportMismatch: $copy does not match $original';
+}
+
+enum ImportOutcome { nothingToImport, imported, alreadyImported }
+
+class ImportResult {
+  const ImportResult(this.outcome, [this.noteId]);
+
+  final ImportOutcome outcome;
+  final String? noteId;
 }
 
 class EntryArchive {
-  static Future<Directory> _dir() async =>
-      await getExternalStorageDirectory() ??
-      await getApplicationSupportDirectory();
+  EntryArchive._(this._db, this.root);
 
-  static Future<void> saveAudio(Uint8List pcm, int sampleRate) async {
-    if (pcm.isEmpty) return;
-    try {
-      final dir = await _dir();
-      final file = File('${dir.path}/last-entry.wav');
-      file.writeAsBytesSync(wavFromPcm16(pcm, sampleRate: sampleRate));
-      DiagLog.line('FNARCH wav ${file.lengthSync()}B '
-          '${(pcm.length / 2 / sampleRate).toStringAsFixed(1)}s');
-    } catch (e) {
-      DiagLog.line('FNARCH wav failed: $e');
-    }
+  final Database _db;
+  final Directory root;
+
+  static const String audioFile = 'audio.wav';
+  static const String sentencesFile = 'sentences.json';
+  static const String wordsFile = 'words.json';
+  static const String importedTitle = 'Imported recording';
+  static const String recordedTitle = 'Recording';
+
+  static Future<EntryArchive>? _app;
+
+  static Future<EntryArchive> forApp() =>
+      _app ??= _openForApp().catchError((Object e, StackTrace st) {
+        _app = null;
+        Error.throwWithStackTrace(e, st);
+      });
+
+  static Future<EntryArchive> _openForApp() async => open(
+        factory: databaseFactory,
+        path: await AppPaths.database(),
+        root: await AppPaths.files(),
+      );
+
+  static Future<EntryArchive> open({
+    required DatabaseFactory factory,
+    required String path,
+    required Directory root,
+  }) async {
+    final db = await factory.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 1,
+        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
+        onCreate: _create,
+      ),
+    );
+    return EntryArchive._(db, root);
   }
 
-  static Future<Uint8List> loadAudioPcm() async {
-    try {
-      final dir = await _dir();
-      final file = File('${dir.path}/last-entry.wav');
-      if (!file.existsSync()) return Uint8List(0);
-      final bytes = file.readAsBytesSync();
-      if (bytes.length <= 44) return Uint8List(0);
-      return Uint8List.sublistView(bytes, 44);
-    } catch (e) {
-      DiagLog.line('FNARCH audio load failed: $e');
-      return Uint8List(0);
-    }
+  static Future<void> _create(Database db, int version) async {
+    final batch = db.batch()
+      ..execute('CREATE TABLE notes ('
+          'id TEXT PRIMARY KEY, '
+          'title TEXT NOT NULL, '
+          'origin TEXT NOT NULL, '
+          'created_at INTEGER NOT NULL)')
+      ..execute('CREATE TABLE note_files ('
+          'note_id TEXT NOT NULL REFERENCES notes (id), '
+          'name TEXT NOT NULL, '
+          'bytes INTEGER NOT NULL, '
+          'sha256 TEXT NOT NULL, '
+          'PRIMARY KEY (note_id, name))')
+      ..execute('CREATE TABLE imports ('
+          'source TEXT PRIMARY KEY, '
+          'note_id TEXT NOT NULL REFERENCES notes (id), '
+          'imported_at INTEGER NOT NULL)');
+    await batch.commit(noResult: true);
   }
 
-  static Future<void> saveSentences(List<Spoken> sentences) async {
-    try {
-      final dir = await _dir();
-      final file = File('${dir.path}/last-entry.json');
-      file.writeAsStringSync(jsonEncode(
-        [for (final s in sentences) {'at': s.atSec, 'text': s.text}],
-      ));
-      DiagLog.line('FNARCH sentences ${sentences.length} '
-          'span=${sentences.isEmpty ? 0 : sentences.last.atSec.toStringAsFixed(1)}s');
-    } catch (e) {
-      DiagLog.line('FNARCH sentences failed: $e');
-    }
-  }
+  Future<void> close() => _db.close();
 
-  static Future<List<Spoken>> loadSentences() async {
-    try {
-      final dir = await _dir();
-      final file = File('${dir.path}/last-entry.json');
-      if (!file.existsSync()) return const [];
-      final decoded = jsonDecode(file.readAsStringSync());
-      if (decoded is! List) return const [];
-      final out = <Spoken>[];
-      for (final entry in decoded) {
-        if (entry is Map) {
-          out.add(Spoken(
-            atSec: (entry['at'] as num?)?.toDouble() ?? 0,
-            text: '${entry['text']}',
-          ));
-        } else {
-          out.add(Spoken(atSec: out.length * 5.0, text: '$entry'));
-        }
+  File fileOf(String noteId, String name) =>
+      File('${root.path}/notes/$noteId/$name');
+
+  Future<String> saveRecording({
+    required Uint8List pcm,
+    required List<Spoken> sentences,
+    required List<SpokenWord> words,
+    DateTime? at,
+  }) async {
+    final createdAt = at ?? DateTime.now();
+    final noteId = 'rec-${createdAt.toUtc().microsecondsSinceEpoch}';
+    final files = [
+      await _writeOnce(
+        noteId,
+        audioFile,
+        wavFromPcm16(pcm, sampleRate: ModelConfig.sampleRate),
+      ),
+      await _writeOnce(noteId, sentencesFile, _json(sentences)),
+      await _writeOnce(noteId, wordsFile, _json(words)),
+    ];
+    await _db.transaction((txn) async {
+      await txn.insert(
+        'notes',
+        _noteRow(noteId, recordedTitle, NoteOrigin.recorded, createdAt),
+      );
+      for (final file in files) {
+        await txn.insert('note_files', _fileRow(noteId, file));
       }
-      return out;
-    } catch (e) {
-      DiagLog.line('FNARCH load failed: $e');
-      return const [];
-    }
+    });
+    return noteId;
   }
+
+  Future<List<Note>> notes() async {
+    final rows = await _db.rawQuery(
+      'SELECT n.id, n.title, n.origin, n.created_at, f.bytes, f.sha256 '
+      'FROM notes n JOIN note_files f ON f.note_id = n.id AND f.name = ? '
+      'ORDER BY n.created_at DESC',
+      [audioFile],
+    );
+    return [
+      for (final row in rows)
+        Note(
+          id: row['id']! as String,
+          title: row['title']! as String,
+          origin: NoteOrigin.values.byName(row['origin']! as String),
+          createdAt:
+              DateTime.fromMillisecondsSinceEpoch(row['created_at']! as int),
+          audioBytes: row['bytes']! as int,
+          audioSha256: row['sha256']! as String,
+        ),
+    ];
+  }
+
+  Future<Uint8List> audioPcm(Note note) async {
+    final bytes = await fileOf(note.id, audioFile).readAsBytes();
+    if (bytes.length <= wavHeaderBytes) return Uint8List(0);
+    return Uint8List.sublistView(bytes, wavHeaderBytes);
+  }
+
+  Future<ImportResult> importLastEntry() async {
+    final wav = File('${root.path}/last-entry.wav');
+    if (!wav.existsSync() || wav.lengthSync() <= wavHeaderBytes) {
+      return const ImportResult(ImportOutcome.nothingToImport);
+    }
+    final hash = (await _describe(audioFile, wav)).sha256;
+    final source = 'last-entry.wav sha256=$hash';
+    final done = await _db.query(
+      'imports',
+      columns: ['note_id'],
+      where: 'source = ?',
+      whereArgs: [source],
+    );
+    if (done.isNotEmpty) {
+      return ImportResult(
+        ImportOutcome.alreadyImported,
+        done.single['note_id']! as String,
+      );
+    }
+
+    final noteId = 'import-${hash.substring(0, 16)}';
+    final json = File('${root.path}/last-entry.json');
+    final copies = [
+      await _copyVerified(noteId, audioFile, wav),
+      if (json.existsSync()) await _copyVerified(noteId, sentencesFile, json),
+    ];
+    await _db.transaction((txn) async {
+      await txn.insert(
+        'notes',
+        _noteRow(
+          noteId,
+          importedTitle,
+          NoteOrigin.imported,
+          wav.lastModifiedSync(),
+        ),
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+      for (final copy in copies) {
+        await txn.insert(
+          'note_files',
+          _fileRow(noteId, copy),
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
+      await txn.insert('imports', {
+        'source': source,
+        'note_id': noteId,
+        'imported_at': DateTime.now().millisecondsSinceEpoch,
+      });
+    });
+    return ImportResult(ImportOutcome.imported, noteId);
+  }
+
+  Future<_StoredFile> _copyVerified(
+    String noteId,
+    String name,
+    File original,
+  ) async {
+    final copy = fileOf(noteId, name);
+    if (!copy.existsSync()) {
+      await _writeOnce(noteId, name, await original.readAsBytes());
+    }
+    final want = await _describe(name, original);
+    final got = await _describe(name, copy);
+    if (got.bytes != want.bytes || got.sha256 != want.sha256) {
+      throw ImportMismatch(original.path, copy.path);
+    }
+    return got;
+  }
+
+  Future<_StoredFile> _writeOnce(
+    String noteId,
+    String name,
+    List<int> bytes,
+  ) async {
+    final target = fileOf(noteId, name);
+    if (target.existsSync()) throw WriteOnceViolation(target.path);
+    target.parent.createSync(recursive: true);
+    final part = File('${target.path}.part');
+    await part.writeAsBytes(bytes, flush: true);
+    if (target.existsSync()) throw WriteOnceViolation(target.path);
+    await part.rename(target.path);
+    return _StoredFile(
+      name: name,
+      bytes: bytes.length,
+      sha256: sha256.convert(bytes).toString(),
+    );
+  }
+
+  static Future<_StoredFile> _describe(String name, File file) async =>
+      _StoredFile(
+        name: name,
+        bytes: await file.length(),
+        sha256: (await sha256.bind(file.openRead()).first).toString(),
+      );
+
+  static List<int> _json(List<Object> values) =>
+      utf8.encode(jsonEncode(values));
+
+  static Map<String, Object> _noteRow(
+    String id,
+    String title,
+    NoteOrigin origin,
+    DateTime createdAt,
+  ) =>
+      {
+        'id': id,
+        'title': title,
+        'origin': origin.name,
+        'created_at': createdAt.millisecondsSinceEpoch,
+      };
+
+  static Map<String, Object> _fileRow(String noteId, _StoredFile file) => {
+        'note_id': noteId,
+        'name': file.name,
+        'bytes': file.bytes,
+        'sha256': file.sha256,
+      };
 }

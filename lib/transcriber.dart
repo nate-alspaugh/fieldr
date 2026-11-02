@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'spoken_timeline.dart';
+
 abstract class Transcriber {
   ValueNotifier<String> get transcript;
 
@@ -15,7 +17,13 @@ abstract class Transcriber {
 
   set onSentence(void Function(String sentence, double atSec)? handler);
 
+  set onFirstMicAudio(void Function(int bufferMs)? handler);
+
   double get audioSeconds;
+
+  int? spokenAtMs(String quote);
+
+  List<SpokenWord> get words;
 
   Future<bool> init({void Function(String what, int percent)? onDownload});
 

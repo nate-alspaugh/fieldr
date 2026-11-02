@@ -9,6 +9,7 @@ import 'diag_log.dart';
 import 'model_config.dart';
 import 'model_store.dart';
 import 'pcm16_decoder.dart';
+import 'spoken_timeline.dart';
 import 'transcriber.dart';
 
 class SherpaTranscriber implements Transcriber {
@@ -26,6 +27,10 @@ class SherpaTranscriber implements Transcriber {
 
   final Pcm16Decoder _pcm = Pcm16Decoder();
   final BytesBuilder _take = BytesBuilder(copy: false);
+  final SpokenTimeline _timeline = SpokenTimeline();
+  int _segmentStartMs = 0;
+  int _decodes = 0;
+  bool _fromMic = false;
 
   bool _available = false;
   String _committed = '';
@@ -33,6 +38,9 @@ class SherpaTranscriber implements Transcriber {
 
   @override
   void Function(String sentence, double atSec)? onSentence;
+
+  @override
+  void Function(int bufferMs)? onFirstMicAudio;
 
   @override
   bool get isAvailable => _available;
@@ -48,6 +56,12 @@ class SherpaTranscriber implements Transcriber {
 
   @override
   double get audioSeconds => _take.length / 2 / ModelConfig.sampleRate;
+
+  @override
+  int? spokenAtMs(String quote) => _timeline.lastWordSpokenAtMs(quote);
+
+  @override
+  List<SpokenWord> get words => _timeline.words;
 
   @override
   Future<bool> init({
@@ -70,7 +84,7 @@ class SherpaTranscriber implements Transcriber {
             tokens: paths['fc-tokens.txt']!,
             numThreads: ModelConfig.asrThreads,
           ),
-          enableEndpoint: true,
+          enableEndpoint: ModelConfig.asrEndpoints,
           rule1MinTrailingSilence: 2.4,
           rule2MinTrailingSilence: 1.2,
           rule3MinUtteranceLength: 20,
@@ -95,6 +109,7 @@ class SherpaTranscriber implements Transcriber {
       return;
     }
     _reset(recognizer);
+    _fromMic = true;
 
     final audio = await _recorder.startStream(
       const RecordConfig(
@@ -117,6 +132,10 @@ class SherpaTranscriber implements Transcriber {
     _partial = '';
     _pcm.reset();
     _take.clear();
+    _timeline.reset();
+    _segmentStartMs = 0;
+    _decodes = 0;
+    _fromMic = false;
     transcript.value = '';
     _stream?.free();
     _stream = recognizer.createStream();
@@ -157,8 +176,9 @@ class SherpaTranscriber implements Transcriber {
       stream.inputFinished();
       while (recognizer.isReady(stream)) {
         recognizer.decode(stream);
+        _decodes++;
       }
-      _partial = recognizer.getResult(stream).text;
+      _show(recognizer.getResult(stream));
       _commitPartial();
     }
     listening.value = false;
@@ -171,6 +191,10 @@ class SherpaTranscriber implements Transcriber {
     final stream = _stream;
     if (recognizer == null || stream == null) return;
 
+    if (_fromMic && _take.length == 0) {
+      onFirstMicAudio
+          ?.call((bytes.length / 2 / ModelConfig.sampleRate * 1000).round());
+    }
     _take.add(bytes);
     final samples = _pcm.decode(bytes);
     if (samples.isEmpty) return;
@@ -180,21 +204,36 @@ class SherpaTranscriber implements Transcriber {
     );
     while (recognizer.isReady(stream)) {
       recognizer.decode(stream);
+      _decodes++;
     }
-    _partial = recognizer.getResult(stream).text;
+    _show(recognizer.getResult(stream));
     if (recognizer.isEndpoint(stream)) {
       _commitPartial();
       recognizer.reset(stream);
+      _segmentStartMs = _decodes * ModelConfig.asrChunkShiftMs;
+      final receivedMs = (audioSeconds * 1000).round();
+      DiagLog.line('FNASR segment decodes=$_decodes '
+          'startMs=$_segmentStartMs receivedMs=$receivedMs '
+          'tailMs=${receivedMs - _segmentStartMs}');
     }
     _emit();
   }
 
+  void _show(sherpa.OnlineRecognizerResult result) {
+    _partial = result.text;
+    _timeline.showPartial(
+      result.tokens,
+      result.timestamps,
+      segmentStartMs: _segmentStartMs,
+    );
+  }
 
   void _commitPartial() {
     final p = _partial.trim();
     if (p.isEmpty) return;
     _committed = _committed.isEmpty ? p : '$_committed $p';
     _partial = '';
+    _timeline.commitPartial();
     final at = audioSeconds;
     DiagLog.line('FNASR sentence at=${at.toStringAsFixed(2)}s "$p"');
     onSentence?.call(p, at);
