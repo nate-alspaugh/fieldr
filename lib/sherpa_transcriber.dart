@@ -6,6 +6,7 @@ import 'package:record/record.dart';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
 import 'diag_log.dart';
+import 'mic_stream.dart';
 import 'model_config.dart';
 import 'model_store.dart';
 import 'pcm16_decoder.dart';
@@ -117,7 +118,8 @@ class SherpaTranscriber implements Transcriber {
     _reset(recognizer);
     _fromMic = true;
 
-    final audio = await _recorder.startStream(
+    final audio = await startMonoMic(
+      _recorder,
       const RecordConfig(
         encoder: AudioEncoder.pcm16bits,
         sampleRate: ModelConfig.sampleRate,
