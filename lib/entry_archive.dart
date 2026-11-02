@@ -6,9 +6,13 @@ import 'package:crypto/crypto.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'app_paths.dart';
+import 'calendar_store.dart';
+import 'directory_store.dart';
 import 'model_config.dart';
 import 'note_book_schema.dart';
+import 'remembered_store.dart';
 import 'spoken_timeline.dart';
+import 'task_store.dart';
 import 'wav.dart';
 
 class Spoken {
@@ -85,10 +89,16 @@ class ImportResult {
 }
 
 class EntryArchive {
-  EntryArchive._(this._db, this.root);
+  EntryArchive._(this._db, this.root, this.factory);
 
   final Database _db;
   final Directory root;
+  final DatabaseFactory factory;
+
+  late final TaskStore tasks = TaskStore(_db);
+  late final DirectoryStore directory = DirectoryStore(_db);
+  late final CalendarStore calendar = CalendarStore(_db);
+  late final RememberedStore remembered = RememberedStore(_db);
 
   static const String audioFile = 'audio.wav';
   static const String sentencesFile = 'sentences.json';
@@ -120,26 +130,32 @@ class EntryArchive {
     final db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: _migrations.length,
+        version: 7,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-        onCreate: (db, version) => _migrate(db, 0, version),
-        onUpgrade: _migrate,
+        onCreate: (db, version) => _converge(db),
+        onUpgrade: (db, from, to) => _converge(db),
       ),
     );
-    return EntryArchive._(db, root);
+    return EntryArchive._(db, root, factory);
   }
 
-  static const List<void Function(Batch)> _migrations = [
-    _notesAndFiles,
-    NoteBookSchema.create,
-  ];
-
-  static Future<void> _migrate(Database db, int from, int to) async {
+  static Future<void> _converge(Database db) async {
+    final have = {
+      for (final row in await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'table'",
+      ))
+        row['name']! as String,
+    };
     final batch = db.batch();
-    for (var v = from; v < to; v++) {
-      _migrations[v](batch);
-    }
+    if (!have.contains('notes')) _notesAndFiles(batch);
+    if (!have.contains('profile')) NoteBookSchema.create(batch);
     await batch.commit(noResult: true);
+    await DirectoryStore.createTables(db);
+    if (!have.contains('tasks')) await TaskStore.createTables(db);
+    await TaskStore.addColumns(db);
+    await DirectoryStore.addColumns(db);
+    await CalendarStore.createTables(db);
+    await RememberedStore.createTables(db);
   }
 
   static void _notesAndFiles(Batch batch) {

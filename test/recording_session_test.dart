@@ -4,6 +4,7 @@ import 'package:field_note_capture/coverage_engine.dart';
 import 'package:field_note_capture/entry_archive.dart';
 import 'package:field_note_capture/note_models.dart';
 import 'package:field_note_capture/recording_session.dart';
+import 'package:field_note_capture/tasks.dart';
 
 import 'support/fakes.dart';
 
@@ -40,7 +41,7 @@ void main() {
         book: h.book,
         list: on,
         readPulled: pulled ?? (_) => const [],
-        lockedClient: client,
+        lock: client == null ? null : NoteLock(name: client),
       );
 
   test('topics tick live with their quote and spoken time', () async {
@@ -142,13 +143,14 @@ void main() {
     expect(await h.archive.notes(), isEmpty);
   });
 
-  test('no list still checks as it hears and counts the tasks it reads',
+  test('no list checks once a sentence ends and counts the tasks it reads',
       () async {
     final s = session(pulled: (_) => const [sampleCompany, sampleKaren, sampleMessage]);
     await s.start();
     expect(s.hasList, isFalse);
     h.speech.say('quick note about the tread gauge');
     expect(s.wordCount, 6);
+    h.speech.endSentence();
     await waitFor(() => s.taskCount == 1);
     expect(h.engine.asked.first, isEmpty);
     expect(s.companyName, 'Riverside Freight Lines');
@@ -255,6 +257,164 @@ void main() {
     expect(d.topics.map((t) => t.isCovered), [true, true, false]);
     expect((await h.book.lines(id)).map((l) => l.source),
         [EntryArchive.audioFile, 'followup-1.wav']);
+  });
+
+  TaskReply sendPricing(TaskAsk ask) => const TaskReply(lines: [
+        TaskLine(
+          checkOnIt: false,
+          kind: 'message',
+          person: '',
+          day: '',
+          time: '',
+          channel: 'email',
+          what: 'send the q4 pricing',
+          why: 'they asked',
+          quote: 'send them the q4 pricing',
+        ),
+      ]);
+
+  test('a No-list note asks for tasks after a sentence ends and shows them live',
+      () async {
+    h.engine.replyTasks = sendPricing;
+    final s = session();
+    await s.start();
+    h.speech.say('i need to send them the q4 pricing');
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(h.engine.taskAsks, isEmpty);
+    h.speech.endSentence();
+    await waitFor(() => s.taskCount == 1);
+    expect(h.engine.taskAsks.single.newPart, 'i need to send them the q4 pricing');
+    final item = s.pulled.single;
+    expect(item.kind, PulledKind.message);
+    expect(item.title, 'Send the q4 pricing');
+    expect(item.quote, 'send them the q4 pricing');
+    expect(item.atMs, 1200);
+    expect(item.fields['channel'], 'email');
+    await s.discard();
+  });
+
+  test('finish keeps pulled tasks in the task store and on the note', () async {
+    h.engine.replyTasks = sendPricing;
+    final s = session(on: list);
+    await s.start();
+    h.speech.say('met with rick and i need to send them the q4 pricing');
+    h.speech.endSentence();
+    await waitFor(() => s.taskCount == 1);
+    final id = (await s.finish())!;
+    final open = await h.archive.tasks
+        .openTasks(today: DateTime.now(), now: DateTime.now());
+    expect(open.single.what, 'send the q4 pricing');
+    expect(await h.archive.tasks.sourceNotes(open.single.id!), [id]);
+    final d = (await h.book.detail(id))!;
+    expect(d.taskCount, 1);
+    final item = d.livePulled.single;
+    expect(item.id, 'task-${open.single.id}-$id');
+
+    await h.book.undoItem(id, item);
+    expect(
+      await h.archive.tasks.openTasks(today: DateTime.now(), now: DateTime.now()),
+      isEmpty,
+    );
+    await h.book.restoreItem(item);
+    expect(
+      await h.archive.tasks.openTasks(today: DateTime.now(), now: DateTime.now()),
+      hasLength(1),
+    );
+  });
+
+  test('recording a visit from Your Day marks that visit done, a discard does not',
+      () async {
+    final visit = PulledTask(
+      ref: 'T0',
+      kind: TaskKind.visit,
+      checkOnIt: false,
+      person: 'Dana Whitfield',
+      day: DateTime.now(),
+      bucket: TimeBucket.none,
+      what: 'walk the yard',
+      why: '',
+      createdAt: DateTime.now(),
+      sources: const [],
+    );
+    await h.book.addTask(visit);
+    RecordingSession forVisit() => RecordingSession(
+          speech: h.speech,
+          engine: h.engine,
+          book: h.book,
+          list: list,
+          completesTask: visit.id,
+        );
+
+    final dropped = forVisit();
+    await dropped.start();
+    h.speech.say('met with rick');
+    await dropped.discard();
+    expect((await h.archive.tasks.task(visit.id!))!.status, TaskStatus.open);
+
+    final s = forVisit();
+    await s.start();
+    h.speech.say('met with rick over at springsteen trucking');
+    final noteId = (await s.finish())!;
+    final done = (await h.archive.tasks.task(visit.id!))!;
+    expect(done.status, TaskStatus.done);
+    expect(done.doneHow, DoneHow.visitRecorded);
+    expect(done.doneNote, noteId);
+  });
+
+  test('a follow-up adds its tasks and keeps the note\'s earlier ones',
+      () async {
+    h.engine.replyTasks = sendPricing;
+    final first = session(on: list);
+    await first.start();
+    h.speech.say('i need to send them the q4 pricing');
+    h.speech.endSentence();
+    await waitFor(() => first.taskCount == 1);
+    final id = (await first.finish())!;
+    h.engine.replyTasks = (_) => const TaskReply(lines: [
+          TaskLine(
+            checkOnIt: false,
+            kind: 'call',
+            person: '',
+            day: '',
+            time: '',
+            channel: '',
+            what: 'call rick about the order',
+            why: '',
+            quote: 'call rick about the order',
+          ),
+        ]);
+    final follow = RecordingSession(
+      speech: h.speech,
+      engine: h.engine,
+      book: h.book,
+      list: list,
+      followUp: FollowUpTarget(noteId: id, positions: const {}),
+    );
+    await follow.start();
+    h.speech.say('also call rick about the order');
+    h.speech.endSentence();
+    await waitFor(() => follow.taskCount == 1);
+    await follow.finish();
+    final open = await h.archive.tasks
+        .openTasks(today: DateTime.now(), now: DateTime.now());
+    expect([for (final t in open) t.what],
+        unorderedEquals(['send the q4 pricing', 'call rick about the order']));
+    for (final t in open) {
+      expect(await h.archive.tasks.sourceNotes(t.id!), [id]);
+    }
+    expect((await h.book.detail(id))!.taskCount, 2);
+  });
+
+  test('the same sentence is asked for tasks only once', () async {
+    final s = session(on: list);
+    await s.start();
+    h.speech.say('met with rick');
+    h.speech.endSentence();
+    await waitFor(() => h.engine.taskAsks.length == 1);
+    h.speech.say('and we talked about payment plans for them');
+    await waitFor(() => s.coveredCount == 2);
+    expect(h.engine.taskAsks, hasLength(1));
+    await s.discard();
   });
 
   test('a follow-up that covers a topic the rep unticked shows it covered',

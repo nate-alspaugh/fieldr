@@ -13,10 +13,18 @@ import 'item_sheets.dart';
 import 'summary_screen.dart';
 
 class RecordingScreen extends StatefulWidget {
-  const RecordingScreen({super.key, required this.list, this.lockedClient});
+  const RecordingScreen({
+    super.key,
+    required this.list,
+    this.lock,
+    this.finishAfter,
+    this.completesTask,
+  });
 
   final TalkingPointList? list;
-  final String? lockedClient;
+  final NoteLock? lock;
+  final int? completesTask;
+  final Future<void> Function()? finishAfter;
 
   @override
   State<RecordingScreen> createState() => _RecordingScreenState();
@@ -24,6 +32,7 @@ class RecordingScreen extends StatefulWidget {
 
 class _RecordingScreenState extends State<RecordingScreen> {
   RecordingSession? _session;
+  AppServices? _services;
   late final RecordingControl _control =
       RecordingControl(onStopTapped: _onLockScreenStop);
   int _lastCovered = 0;
@@ -32,7 +41,9 @@ class _RecordingScreenState extends State<RecordingScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_session != null) return;
-    final services = Services.of(context);
+    final services = _services = Services.of(context);
+    services.facts?.hold();
+    services.recording.value = true;
     final session = RecordingSession(
       speech: services.speech,
       engine: services.engine,
@@ -40,12 +51,14 @@ class _RecordingScreenState extends State<RecordingScreen> {
       list: widget.list,
       writer: services.noteWriter,
       readPulled: services.readPulled,
-      lockedClient: widget.lockedClient,
+      lock: widget.lock,
+      directory: services.directory,
+      completesTask: widget.completesTask,
       control: _control,
       now: services.now,
     )..addListener(_onChange);
     _session = session;
-    WidgetsBinding.instance.addPostFrameCallback((_) => session.start());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _start(session));
   }
 
   @override
@@ -57,7 +70,17 @@ class _RecordingScreenState extends State<RecordingScreen> {
       session.dispose();
     }
     _control.dispose();
+    _services?.recording.value = false;
+    _services?.facts?.release();
     super.dispose();
+  }
+
+  Future<void> _start(RecordingSession session) async {
+    await session.start();
+    final finishAfter = widget.finishAfter;
+    if (finishAfter == null) return;
+    await finishAfter();
+    if (mounted && session.isOpen) await _finish();
   }
 
   void _onLockScreenStop() {

@@ -77,16 +77,39 @@ void main() {
         () => _shows('Get started') || _shows('New note'),
       );
 
+      Future<void> tapText(String text) async {
+        await _waitFor(tester, find.text(text));
+        await tester.ensureVisible(find.text(text));
+        await tester.pump();
+        await tester.tap(find.text(text));
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+
       if (_shows('Get started')) {
-        await tester.tap(find.text('Get started'));
+        await tapText('Get started');
         await _waitFor(tester, find.byKey(const Key('setup-name')));
         await tester.enterText(find.byKey(const Key('setup-name')), 'Smoke');
         await tester.pump();
-        await tester.tap(find.text('Continue'));
-        await _waitFor(tester, find.text('Allow microphone'));
-        await tester.tap(find.text('Allow microphone'));
-        await _waitFor(tester, find.text('Download now'));
-        await tester.tap(find.text('Download now'));
+        await tapText('Continue');
+        await _waitFor(tester, find.text('About your work'));
+        await tester.enterText(
+          find.byKey(const Key('setup-domain')),
+          'smoke@fieldr.test',
+        );
+        await tester.enterText(find.byKey(const Key('setup-start')), 'Home');
+        await tester.pump();
+        await tapText('Continue');
+        await tapText('Allow all');
+        await _waitUntil(
+          tester,
+          'every permission answered',
+          () => _shows('Continue') && !_shows('Allow all'),
+          timeout: const Duration(minutes: 30),
+        );
+        await tapText('Continue');
+        await tapText('Download now');
+        await tapText('Skip for now');
+        await tapText('Finish setup');
       }
 
       await _waitFor(tester, find.text('New note'));

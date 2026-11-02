@@ -40,7 +40,8 @@ class Lab {
       for (var n = step; ; n += step) {
         final last = n >= words.length;
         final transcript = words.take(last ? words.length : n).join(' ');
-        final result = await engine.check(transcript, items);
+        final result = await engine.check(transcript, items,
+            sentenceEnds: [if (last) transcript.length]);
         total += result.millis;
         checks++;
         for (final applied in applyCheck(checklist, result.hits, transcript)) {

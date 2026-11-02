@@ -6,6 +6,8 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:field_note_capture/entry_archive.dart';
 import 'package:field_note_capture/note_book.dart';
 import 'package:field_note_capture/note_models.dart';
+import 'package:field_note_capture/task_store.dart';
+import 'package:field_note_capture/tasks.dart';
 import 'package:field_note_capture/spoken_timeline.dart';
 
 import 'support/fakes.dart';
@@ -208,7 +210,84 @@ void main() {
     final notes = await book.summaries();
     expect(notes.single.title, 'Imported recording');
     expect(notes.single.kind, NoteKind.quick);
-    expect(await archive.database.getVersion(), 2);
+    expect(await archive.database.getVersion(), 7);
+    expect(await archive.tasks.openTasks(today: DateTime(2026, 10, 29), now: DateTime(2026, 10, 29)), isEmpty);
+    await archive.close();
+    await home.delete(recursive: true);
+  });
+
+  test('a step 2 database at version 2 gains the note book tables', () async {
+    final home = await Directory.systemTemp.createTemp('fieldr-v2-');
+    final path = '${home.path}/fieldr.db';
+    final v2 = await databaseFactoryFfiNoIsolate.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 2,
+        onCreate: (db, _) async {
+          await db.execute('CREATE TABLE notes (id TEXT PRIMARY KEY, title TEXT NOT NULL, origin TEXT NOT NULL, created_at INTEGER NOT NULL)');
+          await db.execute('CREATE TABLE note_files (note_id TEXT NOT NULL REFERENCES notes (id), name TEXT NOT NULL, bytes INTEGER NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY (note_id, name))');
+          await db.execute('CREATE TABLE imports (source TEXT PRIMARY KEY, note_id TEXT NOT NULL REFERENCES notes (id), imported_at INTEGER NOT NULL)');
+          await db.execute("CREATE TABLE people (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, company TEXT NOT NULL DEFAULT '', teammate INTEGER NOT NULL DEFAULT 0, takes_orders INTEGER NOT NULL DEFAULT 0, phone TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '')");
+          await TaskStore.createTables(db);
+          await db.insert('notes', {'id': 'import-abc', 'title': 'Imported recording', 'origin': 'imported', 'created_at': 1});
+          await db.insert('note_files', {'note_id': 'import-abc', 'name': 'audio.wav', 'bytes': 44 + 32000, 'sha256': 'x'});
+          await db.insert('people', {'name': 'Karen Liu'});
+        },
+      ),
+    );
+    await v2.close();
+    final archive = await EntryArchive.open(
+      factory: databaseFactoryFfiNoIsolate,
+      path: path,
+      root: home,
+    );
+    final book = NoteBook(archive);
+    await book.ensureSeeded();
+    expect((await book.summaries()).single.title, 'Imported recording');
+    expect([for (final p in await archive.tasks.people()) p.name], ['Karen Liu']);
+    expect(await book.lists(), isNotEmpty);
+    expect(await archive.database.getVersion(), 7);
+    await archive.close();
+    await home.delete(recursive: true);
+  });
+  test('a version 3 database keeps its tasks and gains notes, list and done note', () async {
+    final home = await Directory.systemTemp.createTemp('fieldr-v3-');
+    final path = '${home.path}/fieldr.db';
+    final v3 = await databaseFactoryFfiNoIsolate.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 3,
+        onCreate: (db, _) async {
+          await db.execute('CREATE TABLE notes (id TEXT PRIMARY KEY, title TEXT NOT NULL, origin TEXT NOT NULL, created_at INTEGER NOT NULL)');
+          await db.execute('CREATE TABLE note_files (note_id TEXT NOT NULL REFERENCES notes (id), name TEXT NOT NULL, bytes INTEGER NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY (note_id, name))');
+          await db.execute('CREATE TABLE imports (source TEXT PRIMARY KEY, note_id TEXT NOT NULL REFERENCES notes (id), imported_at INTEGER NOT NULL)');
+          await db.execute('CREATE TABLE people (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, company TEXT NOT NULL DEFAULT \'\', teammate INTEGER NOT NULL DEFAULT 0, takes_orders INTEGER NOT NULL DEFAULT 0, phone TEXT NOT NULL DEFAULT \'\', email TEXT NOT NULL DEFAULT \'\')');
+          await db.execute('CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, check_on_it INTEGER NOT NULL, person TEXT, person_id INTEGER REFERENCES people (id), day TEXT NOT NULL, bucket TEXT NOT NULL, at TEXT, channel TEXT, channel_why TEXT NOT NULL DEFAULT \'\', what TEXT NOT NULL, why TEXT NOT NULL, check_this INTEGER NOT NULL, status TEXT NOT NULL DEFAULT \'open\', done_how TEXT, created_at INTEGER NOT NULL)');
+          await db.execute('CREATE TABLE task_sources (task_id INTEGER NOT NULL REFERENCES tasks (id), note_id TEXT NOT NULL REFERENCES notes (id), quote TEXT NOT NULL, said_at_ms INTEGER, PRIMARY KEY (task_id, note_id, quote))');
+          await db.insert('notes', {'id': 'rec-1', 'title': 'Recording', 'origin': 'recorded', 'created_at': 1});
+          await db.insert('tasks', {'kind': 'message', 'check_on_it': 0, 'person': 'Dana Whitfield', 'day': '2026-10-30', 'bucket': 'none', 'channel': 'email', 'what': 'retread pricing', 'why': 'she asked', 'check_this': 0, 'created_at': 1});
+          await db.insert('task_sources', {'task_id': 1, 'note_id': 'rec-1', 'quote': 'email her the retread pricing by friday'});
+        },
+      ),
+    );
+    await v3.close();
+    final archive = await EntryArchive.open(
+      factory: databaseFactoryFfiNoIsolate,
+      path: path,
+      root: home,
+    );
+    expect(await archive.database.getVersion(), 7);
+    final kept = (await archive.tasks.onDay(DateTime(2026, 10, 30))).single;
+    expect(kept.what, 'retread pricing');
+    expect(kept.notes, '');
+    expect(kept.listId, isNull);
+    expect(kept.sources.single.noteId, 'rec-1');
+    await archive.tasks.setNotes(kept.id!, 'bring the binder');
+    await archive.tasks.markDone(kept.id!, DoneHow.visitRecorded, noteId: 'rec-1');
+    final after = (await archive.tasks.task(kept.id!))!;
+    expect(after.notes, 'bring the binder');
+    expect(after.doneHow, DoneHow.visitRecorded);
+    expect(after.doneNote, 'rec-1');
     await archive.close();
     await home.delete(recursive: true);
   });

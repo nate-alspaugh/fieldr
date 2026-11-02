@@ -20,7 +20,19 @@ class Reply {
   final int outTokens;
 }
 
-class JudgeModel {
+abstract class JudgeTurn {
+  Future<int> sizeInTokens(String prompt);
+
+  Future<Reply> ask(String prompt, {void Function(String piece)? onPiece});
+
+  Future<void> close();
+}
+
+abstract class Judge {
+  Future<JudgeTurn> open({required int maxOutputTokens});
+}
+
+class JudgeModel implements Judge {
   InferenceModel? _model;
 
   bool get isReady => _model != null;
@@ -69,13 +81,38 @@ class JudgeModel {
     return file.existsSync() ? file.path : null;
   }
 
-  Future<InferenceModelSession> openSession({required int maxOutputTokens}) {
+  @override
+  Future<JudgeTurn> open({required int maxOutputTokens}) async {
     final model = _model;
     if (model == null) throw StateError('Call ensureReady() first.');
-    return model.createSession(topK: 1, maxOutputTokens: maxOutputTokens);
+    return _SessionTurn(
+      await model.createSession(topK: 1, maxOutputTokens: maxOutputTokens),
+    );
   }
 
-  static Future<Reply> ask(InferenceModelSession session, String text) async {
+  void dispose() {
+    _model?.close();
+    _model = null;
+  }
+}
+
+class _SessionTurn implements JudgeTurn {
+  _SessionTurn(this._session);
+
+  final InferenceModelSession _session;
+
+  @override
+  Future<int> sizeInTokens(String prompt) => _session.sizeInTokens(prompt);
+
+  @override
+  Future<void> close() => _session.close();
+
+  @override
+  Future<Reply> ask(
+    String text, {
+    void Function(String piece)? onPiece,
+  }) async {
+    final session = _session;
     final sw = Stopwatch()..start();
     await session.addQueryChunk(Message.text(text: text, isUser: true));
     final buffer = StringBuffer();
@@ -85,6 +122,7 @@ class JudgeModel {
       if (outTokens == 0) firstTokenMs = sw.elapsedMilliseconds;
       outTokens++;
       buffer.write(token);
+      onPiece?.call(token);
     }
     return Reply(
       text: buffer.toString(),
@@ -92,10 +130,5 @@ class JudgeModel {
       firstTokenMs: firstTokenMs,
       outTokens: outTokens,
     );
-  }
-
-  void dispose() {
-    _model?.close();
-    _model = null;
   }
 }

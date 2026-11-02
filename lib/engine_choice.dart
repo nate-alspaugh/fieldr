@@ -2,4 +2,4 @@ import 'coverage_engine.dart';
 import 'engines/reread_engine.dart';
 import 'judge_model.dart';
 
-CoverageEngine buildEngine(JudgeModel model) => RereadEngine(model);
+CoverageEngine buildEngine(Judge judge) => RereadEngine(judge);

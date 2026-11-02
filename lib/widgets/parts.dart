@@ -209,12 +209,16 @@ class BlackButton extends StatelessWidget {
     required this.onTap,
     this.icon,
     this.busy = false,
+    this.iconAfter = false,
+    this.height = 52,
   });
 
   final String label;
   final VoidCallback? onTap;
   final IconData? icon;
   final bool busy;
+  final bool iconAfter;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
@@ -223,7 +227,7 @@ class BlackButton extends StatelessWidget {
       onTap: busy ? null : onTap,
       label: label,
       child: Container(
-        height: 52,
+        height: height,
         decoration: BoxDecoration(
           color: t.ink,
           borderRadius: BorderRadius.circular(t.rMd),
@@ -241,9 +245,9 @@ class BlackButton extends StatelessWidget {
                   color: t.onInk,
                 ),
               )
-            else if (icon != null)
+            else if (icon != null && !iconAfter)
               Icon(icon, size: 20, color: t.onInk),
-            if (busy || icon != null) SizedBox(width: t.s8),
+            if (busy || (icon != null && !iconAfter)) SizedBox(width: t.s8),
             Flexible(
               child: Text(
                 label,
@@ -251,6 +255,10 @@ class BlackButton extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
+            if (!busy && icon != null && iconAfter) ...[
+              SizedBox(width: t.s8),
+              Icon(icon, size: 20, color: t.onInk),
+            ],
           ],
         ),
       ),
@@ -420,10 +428,16 @@ class IconTile extends StatelessWidget {
 }
 
 class ProgressSegments extends StatelessWidget {
-  const ProgressSegments({super.key, required this.done, required this.total});
+  const ProgressSegments({
+    super.key,
+    required this.done,
+    required this.total,
+    this.color,
+  });
 
   final int done;
   final int total;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -437,7 +451,7 @@ class ProgressSegments extends StatelessWidget {
               duration: motion(context, t.standard),
               height: 5,
               decoration: BoxDecoration(
-                color: i < done ? t.accent : t.surface,
+                color: i < done ? color ?? t.accent : t.surface,
                 borderRadius: BorderRadius.circular(t.rFull),
               ),
             ),
@@ -760,11 +774,19 @@ class ScoreRing extends StatelessWidget {
     required this.covered,
     required this.total,
     this.size = 76,
+    this.track,
+    this.ink,
+    this.textSize = 22,
+    this.stroke = 6,
   });
 
   final int covered;
   final int total;
   final double size;
+  final Color? track;
+  final Color? ink;
+  final double textSize;
+  final double stroke;
 
   @override
   Widget build(BuildContext context) {
@@ -778,12 +800,13 @@ class ScoreRing extends StatelessWidget {
           painter: _RingPainter(
             share: total == 0 ? 0 : covered / total,
             fill: t.accent,
-            track: t.surface,
+            track: track ?? t.surface,
+            stroke: stroke,
           ),
           child: Center(
             child: Text(
               '$covered/$total',
-              style: t.timer.copyWith(fontSize: 22),
+              style: t.timer.copyWith(fontSize: textSize, color: ink),
             ),
           ),
         ),
@@ -797,15 +820,16 @@ class _RingPainter extends CustomPainter {
     required this.share,
     required this.fill,
     required this.track,
+    required this.stroke,
   });
 
   final double share;
   final Color fill;
   final Color track;
+  final double stroke;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const stroke = 6.0;
     final rect = Offset.zero & size;
     final arc = rect.deflate(stroke / 2);
     canvas.drawArc(
@@ -1197,7 +1221,7 @@ class ChipPill extends StatelessWidget {
     final t = Tokens.of(context);
     return Tap(
       onTap: onTap,
-      label: label,
+      label: onTap == null ? null : label,
       child: AnimatedContainer(
         duration: motion(context, t.micro),
         height: 38,

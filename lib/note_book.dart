@@ -5,9 +5,16 @@ import 'package:sqflite/sqflite.dart';
 
 import 'checklist_source.dart';
 import 'coverage_checklist.dart';
+import 'directory.dart';
 import 'entry_archive.dart';
+import 'live_tasks.dart';
 import 'note_models.dart';
+import 'profile.dart';
+import 'remembered.dart';
 import 'spoken_timeline.dart';
+import 'task_store.dart';
+import 'tasks.dart';
+import 'your_day.dart';
 
 enum EntryFilter { all, visits, quick, openItems }
 
@@ -45,6 +52,82 @@ class NoteBook extends ChangeNotifier {
 
   Future<void> setRepName(String name) => _setProfile('name', name.trim());
 
+  Future<String> workDomain() async => await _profile('work_domain') ?? '';
+
+  Future<void> setWorkDomain(String domain) => _setProfile(
+      'work_domain', domain.trim().toLowerCase().replaceFirst('@', ''));
+
+  Future<Profile> profile() async {
+    final v = {
+      for (final r in await _db.query('profile'))
+        r['key']! as String: r['value']! as String,
+    };
+    return Profile(
+      name: v['name'] ?? '',
+      signOff: v['sign_off'] ?? '',
+      workDomain: v['work_domain'] ?? '',
+      startLabel: v['start_label'] ?? '',
+      hasStartSpot: double.tryParse(v['start_lat'] ?? '') != null,
+      hours: WorkHours(
+        start: ClockTime.parse(v['work_start'] ?? '') ?? WorkHours.defaultStart,
+        end: ClockTime.parse(v['work_end'] ?? '') ?? WorkHours.defaultEnd,
+      ),
+    );
+  }
+
+  Future<void> saveProfile(Profile profile) async {
+    await _db.transaction((txn) async {
+      for (final (key, value) in [
+        ('name', profile.name.trim()),
+        ('sign_off', profile.signOff.trim()),
+        ('work_domain', Profile.cleanDomain(profile.workDomain)),
+        ('work_start', profile.hours.start.toString()),
+        ('work_end', profile.hours.end.toString()),
+      ]) {
+        await txn.insert(
+          'profile',
+          {'key': key, 'value': value},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    });
+    notifyListeners();
+  }
+
+  Future<void> setStart(String label, {StartPlace? spot}) async {
+    if (spot != null) {
+      await archive.remembered.setStartPlace(
+        StartPlace(lat: spot.lat, lng: spot.lng, label: label.trim()),
+      );
+    } else {
+      await _db.transaction((txn) async {
+        await txn.delete(
+          'profile',
+          where: 'key IN (?, ?)',
+          whereArgs: ['start_lat', 'start_lng'],
+        );
+        await txn.insert(
+          'profile',
+          {'key': 'start_label', 'value': label.trim()},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      });
+    }
+    notifyListeners();
+  }
+  Future<String?> csvMatch(String signature) => _profile('csv:$signature');
+
+  Future<void> setCsvMatch(String signature, String match) =>
+      _setProfile('csv:$signature', match);
+
+  Future<bool> askAboutNewBusinesses() async =>
+      await _profile('ask_new_businesses') != 'no';
+
+  Future<void> setAskAboutNewBusinesses(bool ask) =>
+      _setProfile('ask_new_businesses', ask ? 'yes' : 'no');
+
+  void changed() => notifyListeners();
+
   Future<bool> setupDone() async => await _profile('setup_done') == 'yes';
 
   Future<void> markSetupDone() => _setProfile('setup_done', 'yes');
@@ -56,6 +139,22 @@ class NoteBook extends ChangeNotifier {
 
   Future<void> setDownloadChoice(DownloadChoice choice) =>
       _setProfile('download', choice.name);
+
+  Future<DateTime?> lastBackup() async {
+    final v = int.tryParse(await _profile('last_backup_at') ?? '');
+    return v == null ? null : DateTime.fromMillisecondsSinceEpoch(v);
+  }
+
+  Future<void> setLastBackup(DateTime at) =>
+      _setProfile('last_backup_at', '${at.millisecondsSinceEpoch}');
+
+  Future<int> storedBytes() async =>
+      Sqflite.firstIntValue(
+        await _db.rawQuery('SELECT COALESCE(SUM(bytes), 0) FROM note_files'),
+      ) ??
+      0;
+
+  void restored() => notifyListeners();
 
   Future<void> ensureSeeded({CoverageChecklist? legacy}) async {
     final count = Sqflite.firstIntValue(
@@ -355,7 +454,55 @@ class NoteBook extends ChangeNotifier {
     notifyListeners();
   }
 
+  static String companyItemId(int businessId, String noteId) =>
+      'company-$businessId-$noteId';
+
+  Future<void> noteCompany(
+    String noteId, {
+    int? businessId,
+    String? newName,
+  }) async {
+    final directory = archive.directory;
+    final madeHere = businessId != null &&
+        (await directory.business(businessId))?.originNote == noteId;
+    final added = businessId == null || madeHere;
+    final id = businessId ??
+        await directory.saveBusiness(Business(
+          name: newName!.trim(),
+          origin: BusinessOrigin.note,
+          originNote: noteId,
+          createdAt: DateTime.now(),
+        ));
+    final business = (await directory.business(id))!;
+    await directory.linkNote(noteId, businessId: id);
+    await _ensureMeta(_db, noteId);
+    await _db.update('note_meta', {'kind': NoteKind.visit.name},
+        where: 'note_id = ?', whereArgs: [noteId]);
+    await addPulled(noteId, [
+      PulledItem(
+        id: companyItemId(id, noteId),
+        kind: PulledKind.company,
+        title: business.name,
+        detail: added ? 'New in your Directory' : 'In your Directory',
+        fields: {'business_id': '$id', if (added) 'added': 'yes'},
+      ),
+    ]);
+  }
+
+  Future<void> _undoCompany(PulledItem item, String noteId) async {
+    final id = int.tryParse(item.fields['business_id'] ?? '');
+    if (id == null) return;
+    final business = await archive.directory.business(id);
+    if (item.fields['added'] == 'yes' && business?.originNote == noteId) {
+      await archive.directory.removeBusiness(id);
+    } else {
+      await _db.delete('note_links',
+          where: 'note_id = ? AND business_id = ?', whereArgs: [noteId, id]);
+    }
+  }
+
   Future<void> undoItem(String noteId, PulledItem item) async {
+    if (item.kind == PulledKind.company) await _undoCompany(item, noteId);
     final now = DateTime.now().millisecondsSinceEpoch;
     await _db.transaction((txn) async {
       await txn.update(
@@ -373,18 +520,145 @@ class NoteBook extends ChangeNotifier {
         'undone_at': now,
         'prompt_version': promptVersion,
       });
+      final taskId = LiveTasks.taskIdOf(item);
+      if (taskId != null) {
+        await TaskStore.setStatus(txn, taskId, TaskStatus.dismissed);
+      }
     });
     notifyListeners();
   }
 
   Future<void> restoreItem(PulledItem item) async {
-    await _db.update(
-      'pulled_items',
-      {'undone_at': null},
-      where: 'id = ?',
-      whereArgs: [item.id],
-    );
+    final noteId = (await _db.query('pulled_items',
+            columns: ['note_id'], where: 'id = ?', whereArgs: [item.id]))
+        .firstOrNull?['note_id'] as String?;
+    final businessId = int.tryParse(item.fields['business_id'] ?? '');
+    if (noteId != null && businessId != null) {
+      final directory = archive.directory;
+      var id = businessId;
+      if (await directory.business(id) == null) {
+        id = await directory.saveBusiness(Business(
+          name: item.title,
+          origin: BusinessOrigin.note,
+          originNote: noteId,
+          createdAt: DateTime.now(),
+        ));
+        await _db.update(
+          'pulled_items',
+          {'fields': jsonEncode({...item.fields, 'business_id': '$id'})},
+          where: 'id = ?',
+          whereArgs: [item.id],
+        );
+      }
+      await directory.linkNote(noteId, businessId: id);
+    }
+    await _db.transaction((txn) async {
+      await txn.update(
+        'pulled_items',
+        {'undone_at': null},
+        where: 'id = ?',
+        whereArgs: [item.id],
+      );
+      final taskId = LiveTasks.taskIdOf(item);
+      if (taskId != null) {
+        await TaskStore.setStatus(txn, taskId, TaskStatus.open);
+      }
+    });
     notifyListeners();
+  }
+
+  TaskStore get tasks => archive.tasks;
+
+  Future<void> addTask(PulledTask task) async {
+    await tasks.add(task);
+    notifyListeners();
+  }
+
+  Future<void> tickTask(int taskId) async {
+    await tasks.markDone(taskId, DoneHow.tick);
+    notifyListeners();
+  }
+
+  Future<void> completeVisit(int taskId, String noteId) async {
+    await tasks.markDone(taskId, DoneHow.visitRecorded, noteId: noteId);
+    notifyListeners();
+  }
+
+  Future<void> reopenTask(int taskId) async {
+    await tasks.reopen(taskId);
+    notifyListeners();
+  }
+
+  Future<void> dismissTask(int taskId) async {
+    await TaskStore.setStatus(_db, taskId, TaskStatus.dismissed);
+    notifyListeners();
+  }
+
+  Future<void> moveTask(
+    int taskId,
+    DateTime day, {
+    required TimeBucket bucket,
+    required ClockTime? at,
+  }) async {
+    await tasks.moveTo(taskId, day, bucket: bucket, at: at);
+    notifyListeners();
+  }
+
+  Future<void> setTaskNotes(int taskId, String notes) async {
+    await tasks.setNotes(taskId, notes);
+    notifyListeners();
+  }
+
+  Future<void> saveDraft(int taskId, TaskDraft? draft) async {
+    await tasks.saveDraft(taskId, draft);
+    notifyListeners();
+  }
+
+  Future<void> saveOrder(int taskId, OrderForm order) async {
+    await tasks.saveOrder(taskId, order);
+    notifyListeners();
+  }
+
+  Future<void> handedOff(int taskId, DateTime at) async {
+    await tasks.setHandedOff(taskId, at);
+    notifyListeners();
+  }
+
+  Future<void> notSentYet(int taskId) async {
+    await tasks.setHandedOff(taskId, null);
+    notifyListeners();
+  }
+
+  Future<void> finishTask(int taskId, DoneHow how) async {
+    await tasks.markDone(taskId, how);
+    notifyListeners();
+  }
+
+  Future<void> messageInstead(int taskId, Channel channel) async {
+    await tasks.switchToMessage(taskId, channel);
+    notifyListeners();
+  }
+
+  Future<Set<StartStep>> startSteps() async {
+    final latched = {
+      for (final name in (await _profile('started') ?? '').split(','))
+        if (name.isNotEmpty) StartStep.values.byName(name),
+    };
+    Future<bool> any(String sql) async =>
+        (await _db.rawQuery('$sql LIMIT 1')).isNotEmpty;
+    final now = {
+      ...latched,
+      if (await any("SELECT 1 FROM tasks WHERE kind IN ('visit', 'call', 'message')"))
+        StartStep.added,
+      if (await any('SELECT 1 FROM tasks WHERE list_id IS NOT NULL'))
+        StartStep.points,
+      if (await any('SELECT 1 FROM note_topics WHERE covered = 1'))
+        StartStep.spoken,
+    };
+    if (now.length > latched.length) {
+      await _setProfile('started', [for (final s in now) s.name].join(','));
+    }
+    return now;
   }
 
   Future<List<Map<String, Object?>>> undoLog() =>
@@ -412,6 +686,7 @@ class NoteBook extends ChangeNotifier {
               '(${List.filled(kinds.length, '?').join(', ')})',
           whereArgs: [noteId, ...kinds],
         );
+        await TaskStore.dismissFromNote(txn, noteId);
       }
     });
     notifyListeners();
