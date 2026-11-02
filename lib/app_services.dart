@@ -30,6 +30,7 @@ class AppServices {
     this.readPulled = noPulledItems,
     DirectoryBook? directory,
     this.facts,
+    this.examples,
     this.tipWriter = const NoTipWriter(),
     BriefDesk? briefs,
     this.whereabouts = const NoWhereabouts(),
@@ -57,6 +58,7 @@ class AppServices {
   final PulledReader readPulled;
   final DirectoryBook directory;
   final FactKeeper? facts;
+  final TopicExamples? examples;
   final TipWriter tipWriter;
   final BriefDesk briefs;
   final Whereabouts whereabouts;

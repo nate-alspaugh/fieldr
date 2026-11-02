@@ -87,6 +87,7 @@ class DevAutoNotes {
       _exit(1);
       return;
     }
+    await services.examples?.wake();
     final list = (await services.book.lists())
         .where((l) => l.isDefault)
         .firstOrNull;

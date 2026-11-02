@@ -58,6 +58,8 @@ class _FakeTurn implements JudgeTurn {
 
 bool isConfirm(String prompt) => prompt.contains('Which one of these topics');
 
+bool isAlso(String prompt) => prompt.contains('Do these words prove the topic');
+
 void main() {
   const before =
       'met with rick over at springsteen trucking they are going through a '
@@ -232,6 +234,72 @@ void main() {
               .single
               .quote,
           'i am heading back next wednesday');
+    });
+  });
+
+  group('one phrase for two topics', () {
+    const said = 'visited rudolpho over at springsteen trucking and we talked';
+    const phrase = 'visited rudolpho over at springsteen trucking';
+
+    late List<ChecklistItem> topics;
+
+    setUp(() async {
+      topics = [
+        ...(await const BuiltInChecklistSource().load()).first.items,
+        ChecklistItem(
+          label: 'Business name',
+          criteria: 'The name of the comoany being visited during a stop',
+        ),
+      ];
+    });
+
+    FakeJudge judgeSaying(String pick, {required bool also}) =>
+        FakeJudge((p) => isConfirm(p)
+            ? pick
+            : isAlso(p)
+                ? (also ? 'YES' : 'NO')
+                : 'Contact | $phrase\nBusiness name | $phrase');
+
+    test('the same words prove a second topic when the confirm says they '
+        'prove it too', () async {
+      final judge = judgeSaying('Contact', also: true);
+      final engine = RereadEngine(judge);
+      await engine.begin(topics);
+
+      final result = await engine.check(said, topics);
+
+      expect([for (final h in result.hits) h.label], ['Contact', 'Business name']);
+      expect(result.hits.map((h) => h.quote).toSet(), {phrase});
+      expect(judge.asked.first,
+          contains('The same words may prove more than one topic'));
+      expect(judge.asked.first, isNot(contains('Never use the same words')));
+      expect(judge.asked.where(isConfirm), hasLength(1),
+          reason: 'one pick answers for every topic that shares the words');
+      expect(judge.asked.where(isAlso).single,
+          contains('prove the topic "Business name" on their own'));
+    });
+
+    test('words the confirm gives to another topic, and says do not prove the '
+        'asked topic, are refused (Pixel: Contact for "visited rudolpho over '
+        'at")', () async {
+      final judge = judgeSaying('Business name', also: false);
+      final engine = RereadEngine(judge);
+      await engine.begin(topics);
+
+      final result = await engine.check(said, topics);
+
+      expect([for (final h in result.hits) h.label], ['Business name']);
+      expect(judge.asked.where(isAlso).single,
+          contains('prove the topic "Contact" on their own'));
+    });
+
+    test('words that prove no topic ask no second question', () async {
+      final judge = judgeSaying('NONE', also: true);
+      final engine = RereadEngine(judge);
+      await engine.begin(topics);
+
+      expect((await engine.check(said, topics)).hits, isEmpty);
+      expect(judge.asked.where(isAlso), isEmpty);
     });
   });
 

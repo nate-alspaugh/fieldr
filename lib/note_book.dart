@@ -215,8 +215,28 @@ class NoteBook extends ChangeNotifier {
   Topic newTopic({required String name, required String meaning}) =>
       Topic(id: _newId('topic'), name: name, meaning: meaning);
 
+  Future<bool> fillExamples(Topic topic, String examples) async {
+    final changed = await _db.update(
+      'topics',
+      {'examples': examples},
+      where: "id = ? AND name = ? AND meaning = ? AND trim(examples) = ''",
+      whereArgs: [topic.id, topic.name, topic.meaning],
+    );
+    if (changed > 0) notifyListeners();
+    return changed > 0;
+  }
+
   Future<void> saveList(TalkingPointList list) async {
     await _db.transaction((txn) async {
+      final stored = {
+        for (final row in await txn.query(
+          'topics',
+          columns: ['id', 'examples'],
+          where: 'list_id = ?',
+          whereArgs: [list.id],
+        ))
+          row['id']! as String: row['examples']! as String,
+      };
       final existing = await txn.query(
         'lists',
         columns: ['position', 'created_at'],
@@ -253,7 +273,9 @@ class NoteBook extends ChangeNotifier {
           'position': i,
           'name': topic.name.trim(),
           'meaning': topic.meaning.trim(),
-          'examples': topic.examples,
+          'examples': topic.examples.trim().isEmpty
+              ? stored[topic.id] ?? ''
+              : topic.examples,
           'scope_kind': topic.scope?.kind.name,
           'scope_name': topic.scope?.name,
         });

@@ -44,6 +44,7 @@ class RereadEngine implements CoverageEngine {
 
   final Set<String> _open = {};
   final Map<String, _Vote> _votes = {};
+  final Map<String, Reply> _confirmReplies = {};
   RunningSummary? _summary;
 
   int _checks = 0;
@@ -62,7 +63,7 @@ class RereadEngine implements CoverageEngine {
   static const String topicRules = '''
 A topic counts as covered only when words already in the recap prove it on their own. Do not guess what the speaker is about to say.
 
-For each covered topic, copy the shortest phrase from the recap that fully proves it, word for word. Leave out the words around it that do not help prove it. Never use the same words for two topics. Write no line at all for a topic that is not covered.''';
+For each covered topic, copy the shortest phrase from the recap that fully proves it, word for word. Leave out the words around it that do not help prove it. The same words may prove more than one topic; then write a line for each of those topics. Write no line at all for a topic that is not covered.''';
 
   static const String template = '''
 $intro
@@ -158,6 +159,14 @@ A field sales rep said these exact words during a customer visit:
 
 Which one of these topics do these words prove on their own? Answer with only the topic name. If they prove none of them, answer NONE.''';
 
+  static const String alsoTemplate = '''
+A field sales rep said these exact words during a customer visit:
+"{{quote}}"
+
+{{items}}
+
+Do these words prove the topic "{{topic}}" on their own? Answer YES or NO.''';
+
   static const String summaryTemplate = '''
 Below is the start of a speech-to-text recap of a customer visit, spoken by a field sales rep.
 {{before}}
@@ -175,6 +184,7 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     _checks = 0;
     _open.clear();
     _votes.clear();
+    _confirmReplies.clear();
     _summary = null;
   }
 
@@ -412,7 +422,8 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     final sentence = sentenceEnds.where((e) => e < end).length;
     final ended = sentence < sentenceEnds.length;
     final vote = _votes['${item.label}|$quote|$ended'] ??=
-        _Vote(item.label, at, end, sentence, await _asks(item, quote, topics));
+        _Vote(item.label, at, end, sentence,
+            await _asks(item, quote, ended, topics));
     if (!ended) {
       return vote.yes &&
           !_votes.values.any((other) =>
@@ -430,24 +441,54 @@ Write a short summary of it in under 80 words. Keep every name, company, product
   Future<bool> _asks(
     ChecklistItem item,
     String quote,
+    bool ended,
     List<ChecklistItem> topics,
   ) async {
-    final prompt = confirmTemplate
-        .replaceAll('{{quote}}', quote)
-        .replaceAll('{{items}}', Quotes.itemsBlockFor(topics));
+    final key = '$quote|$ended';
+    final earlier = _confirmReplies[key];
+    final reply =
+        earlier ?? (_confirmReplies[key] = await _confirmReply(quote, topics));
+    final picked = Quotes.parseLines(reply.text, [for (final t in topics) t.label]);
+    final first = picked.isEmpty ? null : picked.first.label;
+    final also = first == null || first == item.label
+        ? null
+        : await _alsoProves(item, quote, topics);
+    final yes = first == item.label || (also?.yes ?? false);
+    DiagLog.line('FNCONFIRM ${item.label} ${yes ? 'yes' : 'no'} '
+        'picked=${first ?? 'none'} '
+        '${earlier == null ? reply.millis : 0}ms quote="$quote" '
+        'raw="${Quotes.clip(reply.text)}"${earlier == null ? '' : ' sameAsk'}'
+        '${also == null ? '' : ' also=${also.yes ? 'yes' : 'no'} alsoMs=${also.reply.millis} alsoRaw="${Quotes.clip(also.reply.text)}"'}');
+    return yes;
+  }
+
+  Future<({bool yes, Reply reply})> _alsoProves(
+    ChecklistItem item,
+    String quote,
+    List<ChecklistItem> topics,
+  ) async {
     final turn = await _judge.open(maxOutputTokens: confirmReplyTokens);
     final Reply reply;
     try {
-      reply = await turn.ask(prompt);
+      reply = await turn.ask(alsoTemplate
+          .replaceAll('{{quote}}', quote)
+          .replaceAll('{{items}}', Quotes.itemsBlockFor(topics))
+          .replaceAll('{{topic}}', item.label));
     } finally {
       await turn.close();
     }
-    final picked = Quotes.parseLines(reply.text, [for (final t in topics) t.label]);
-    final yes = picked.isNotEmpty && picked.first.label == item.label;
-    DiagLog.line('FNCONFIRM ${item.label} ${yes ? 'yes' : 'no'} '
-        'picked=${picked.isEmpty ? 'none' : picked.first.label} '
-        '${reply.millis}ms quote="$quote" raw="${Quotes.clip(reply.text)}"');
-    return yes;
+    return (yes: reply.text.trim().toUpperCase().startsWith('YES'), reply: reply);
+  }
+
+  Future<Reply> _confirmReply(String quote, List<ChecklistItem> topics) async {
+    final turn = await _judge.open(maxOutputTokens: confirmReplyTokens);
+    try {
+      return await turn.ask(confirmTemplate
+          .replaceAll('{{quote}}', quote)
+          .replaceAll('{{items}}', Quotes.itemsBlockFor(topics)));
+    } finally {
+      await turn.close();
+    }
   }
 
   Future<void> _summarize(String transcript, int sized) async {
