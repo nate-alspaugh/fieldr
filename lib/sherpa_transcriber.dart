@@ -128,6 +128,8 @@ class SherpaTranscriber implements Transcriber {
         noiseSuppress: true,
         audioInterruption: AudioInterruptionMode.pauseResume,
       ),
+      onReopened: (opened) => DiagLog.line('FNASR mic opened as $opened, '
+          'kept as rate=${ModelConfig.sampleRate} channels=1'),
     );
     _audioSub = audio.listen(_onAudio, onError: (Object e) {
       DiagLog.line('FNASR audio stream error: $e');
