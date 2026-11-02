@@ -1,0 +1,282 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:field_note_capture/coverage_engine.dart';
+import 'package:field_note_capture/entry_archive.dart';
+import 'package:field_note_capture/note_models.dart';
+import 'package:field_note_capture/recording_session.dart';
+
+import 'support/fakes.dart';
+
+Future<void> waitFor(bool Function() done) async {
+  for (var i = 0; i < 100 && !done(); i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+  }
+  expect(done(), isTrue);
+}
+
+void main() {
+  late Harness h;
+  late TalkingPointList list;
+
+  setUp(() async {
+    h = await Harness.open();
+    list = (await h.book.lists()).single;
+    h.engine = FakeEngine({
+      'Contact': 'met with rick',
+      'Financing': 'payment plans',
+      'Next visit': 'next wednesday',
+    });
+  });
+  tearDown(() => h.close());
+
+  RecordingSession session({
+    TalkingPointList? on,
+    List<PulledItem> Function(CheckResult)? pulled,
+    String? client,
+  }) =>
+      RecordingSession(
+        speech: h.speech,
+        engine: h.engine,
+        book: h.book,
+        list: on,
+        readPulled: pulled ?? (_) => const [],
+        lockedClient: client,
+      );
+
+  test('topics tick live with their quote and spoken time', () async {
+    final s = session(on: list);
+    await s.start();
+    h.speech.say('met with rick over at springsteen trucking');
+    await waitFor(() => s.coveredCount == 1);
+    final contact = s.visibleTopics.first;
+    expect(contact.quote, 'met with rick');
+    expect(contact.atMs, 0);
+    expect(s.justNow, contact);
+    expect(s.matchedTopic, 'Contact');
+    await s.discard();
+  });
+
+  test('pause stops the mic and the timer but checks keep running', () async {
+    final s = session(on: list);
+    await s.start();
+    h.speech.say('met with rick and we talked payment plans for them');
+    await s.pause();
+    expect(s.phase, RecordingPhase.paused);
+    expect(h.speech.paused.value, isTrue);
+    final frozen = s.elapsed;
+    await waitFor(() => s.coveredCount == 2);
+    expect(s.elapsed, frozen);
+    h.speech.say('this is not heard');
+    expect(s.transcript.contains('not heard'), isFalse);
+    await s.resume();
+    expect(h.speech.paused.value, isFalse);
+    expect(s.phase, RecordingPhase.listening);
+    await s.discard();
+  });
+
+  test('a call pauses the note and its end resumes the same note', () async {
+    final s = session(on: list);
+    await s.start();
+    h.speech.say('met with rick');
+    h.speech.paused.value = true;
+    expect(s.phase, RecordingPhase.callPaused);
+    expect(s.isPaused, isTrue);
+    final frozen = s.elapsed;
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(s.elapsed, frozen);
+    h.speech.paused.value = false;
+    expect(s.phase, RecordingPhase.listening);
+    await s.pause();
+    h.speech.paused.value = false;
+    expect(s.phase, RecordingPhase.paused);
+    await s.discard();
+  });
+
+  test('finish saves a new note folder, its topics and its items', () async {
+    final s = session(
+      on: list,
+      pulled: (_) => const [sampleMessage, sampleCompany],
+    );
+    await s.start();
+    h.speech.say('met with rick at riverside and i will send the q4 pricing by friday');
+    h.speech.endSentence();
+    await waitFor(() => s.coveredCount == 1);
+    final id = await s.finish();
+    expect(id, isNotNull);
+    expect(s.phase, RecordingPhase.done);
+    expect(h.archive.fileOf(id!, EntryArchive.audioFile).existsSync(), isTrue);
+    final d = (await h.book.detail(id))!;
+    expect(d.topics.map((t) => t.isCovered), [true, false, false]);
+    expect(d.topics.first.quote, 'met with rick');
+    expect(d.taskCount, 1);
+    expect(d.kind, NoteKind.visit);
+    expect((await h.archive.sentencesOf(id)).single.text,
+        startsWith('met with rick'));
+  });
+
+  test('the audio is saved before the last check, so a failed check keeps it',
+      () async {
+    final failing = EndFailsEngine({'Contact': 'met with rick'});
+    final s = RecordingSession(
+      speech: h.speech,
+      engine: failing,
+      book: h.book,
+      list: list,
+    );
+    await s.start();
+    h.speech.say('met with rick over at springsteen trucking');
+    await expectLater(s.finish(), throwsStateError);
+    final notes = await h.archive.notes();
+    expect(notes, hasLength(1));
+    expect(s.savedNoteId, notes.single.id);
+    expect(h.archive.fileOf(notes.single.id, EntryArchive.audioFile).existsSync(),
+        isTrue);
+  });
+
+  test('discard saves nothing', () async {
+    final s = session(on: list);
+    await s.start();
+    h.speech.say('met with rick');
+    await s.discard();
+    expect(s.phase, RecordingPhase.discarded);
+    expect(await h.archive.notes(), isEmpty);
+  });
+
+  test('no list still checks as it hears and counts the tasks it reads',
+      () async {
+    final s = session(pulled: (_) => const [sampleCompany, sampleKaren, sampleMessage]);
+    await s.start();
+    expect(s.hasList, isFalse);
+    h.speech.say('quick note about the tread gauge');
+    expect(s.wordCount, 6);
+    await waitFor(() => s.taskCount == 1);
+    expect(h.engine.asked.first, isEmpty);
+    expect(s.companyName, 'Riverside Freight Lines');
+    expect(s.contactName, 'Karen Liu');
+    final id = await s.finish();
+    final d = (await h.book.detail(id!))!;
+    expect(d.topics, isEmpty);
+    expect(d.listName, isNull);
+    expect(d.taskCount, 1);
+  });
+
+  test('no list still reads tasks from the last check at Finish', () async {
+    final s = session(pulled: (_) => const [sampleMessage]);
+    await s.start();
+    h.speech.say('call karen');
+    final id = await s.finish();
+    expect(h.engine.checks, 1);
+    expect((await h.book.detail(id!))!.taskCount, 1);
+  });
+
+  test('every topic covered still asks the engine and reads items', () async {
+    var reads = 0;
+    final s = session(
+      on: list,
+      pulled: (_) {
+        reads++;
+        return const [];
+      },
+    );
+    await s.start();
+    h.speech.say('met with rick and we talked payment plans until next wednesday');
+    await waitFor(() => s.coveredCount == 3);
+    final before = h.engine.checks;
+    h.speech.say('and then we walked the yard together');
+    await waitFor(() => h.engine.checks > before);
+    expect(reads, h.engine.checks);
+    await s.discard();
+  });
+
+  test('a person-scoped topic is asked only once that person is named',
+      () async {
+    final scoped = list.copyWith(topics: [
+      ...list.topics,
+      h.book
+          .newTopic(name: 'Roadside downtime', meaning: 'trucks off the road')
+          .copyWith(scope: const TopicScope(ScopeKind.person, 'Ana Alvarez')),
+    ]);
+    final s = session(on: scoped);
+    await s.start();
+    expect(s.visibleTopics, hasLength(3));
+    s.addPulled(const [
+      PulledItem(id: 'ana', kind: PulledKind.contact, title: 'Ana Alvarez', detail: 'Matched'),
+    ]);
+    expect(s.visibleTopics, hasLength(4));
+    await s.discard();
+  });
+
+  test('a client-scoped topic is asked when the note is locked to that client',
+      () async {
+    final scoped = list.copyWith(topics: [
+      h.book
+          .newTopic(name: 'Who makes the call', meaning: 'who signs off')
+          .copyWith(scope: const TopicScope(ScopeKind.client, 'Northside Paving')),
+    ]);
+    expect(session(on: scoped).visibleTopics, isEmpty);
+    expect(session(on: scoped, client: 'Northside Paving').visibleTopics,
+        hasLength(1));
+  });
+
+  test('picking a name clears the check-this flag', () async {
+    final s = session(on: list);
+    await s.start();
+    s.addPulled(const [sampleKaren]);
+    s.pickName(sampleKaren, 'Karen Ortiz');
+    expect(s.pulled.single.title, 'Karen Ortiz');
+    expect(s.pulled.single.checkThis, isFalse);
+    await s.discard();
+  });
+
+  test('a follow-up adds its own audio file to the same note', () async {
+    final first = session(on: list);
+    await first.start();
+    h.speech.say('met with rick');
+    await waitFor(() => first.coveredCount == 1);
+    final id = (await first.finish())!;
+    final missed = list.copyWith(topics: list.topics.skip(1).toList());
+    final follow = RecordingSession(
+      speech: h.speech,
+      engine: h.engine,
+      book: h.book,
+      list: missed,
+      followUp: FollowUpTarget(
+        noteId: id,
+        positions: {missed.topics[0].id: 1, missed.topics[1].id: 2},
+      ),
+    );
+    await follow.start();
+    h.speech.say('we set them up on payment plans');
+    await waitFor(() => follow.coveredCount == 1);
+    expect(await follow.finish(), id);
+    expect(h.archive.fileOf(id, 'followup-1.wav').existsSync(), isTrue);
+    expect(h.archive.fileOf(id, EntryArchive.audioFile).existsSync(), isTrue);
+    final d = (await h.book.detail(id))!;
+    expect(d.topics.map((t) => t.isCovered), [true, true, false]);
+    expect((await h.book.lines(id)).map((l) => l.source),
+        [EntryArchive.audioFile, 'followup-1.wav']);
+  });
+
+  test('a follow-up that covers a topic the rep unticked shows it covered',
+      () async {
+    final first = session(on: list);
+    await first.start();
+    h.speech.say('met with rick');
+    await waitFor(() => first.coveredCount == 1);
+    final id = (await first.finish())!;
+    await h.book.setTopicCovered(id, 0, false);
+    expect((await h.book.detail(id))!.topics.first.isCovered, isFalse);
+    final follow = RecordingSession(
+      speech: h.speech,
+      engine: h.engine,
+      book: h.book,
+      list: list,
+      followUp: FollowUpTarget(noteId: id, positions: {list.topics[0].id: 0}),
+    );
+    await follow.start();
+    h.speech.say('met with rick again today');
+    await waitFor(() => follow.coveredCount == 1);
+    await follow.finish();
+    expect((await h.book.detail(id))!.topics.first.isCovered, isTrue);
+  });
+}
