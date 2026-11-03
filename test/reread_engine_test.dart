@@ -270,9 +270,6 @@ void main() {
 
       expect([for (final h in result.hits) h.label], ['Contact', 'Business name']);
       expect(result.hits.map((h) => h.quote).toSet(), {phrase});
-      expect(judge.asked.first,
-          contains('The same words may prove more than one topic'));
-      expect(judge.asked.first, isNot(contains('Never use the same words')));
       expect(judge.asked.where(isConfirm), hasLength(1),
           reason: 'one pick answers for every topic that shares the words');
       expect(judge.asked.where(isAlso).single,

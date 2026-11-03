@@ -63,7 +63,7 @@ class RereadEngine implements CoverageEngine {
   static const String topicRules = '''
 A topic counts as covered only when words already in the recap prove it on their own. Do not guess what the speaker is about to say.
 
-For each covered topic, copy the shortest phrase from the recap that fully proves it, word for word. Leave out the words around it that do not help prove it. The same words may prove more than one topic; then write a line for each of those topics. Write no line at all for a topic that is not covered.''';
+For each covered topic, copy the shortest phrase from the recap that fully proves it, word for word. Leave out the words around it that do not help prove it. Never use the same words for two topics. Write no line at all for a topic that is not covered.''';
 
   static const String template = '''
 $intro
