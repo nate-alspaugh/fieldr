@@ -303,6 +303,80 @@ void main() {
     });
   });
 
+  group('the confirm reads the whole sentence', () {
+    const first = 'stop by granite haulers and talked with dana';
+    const second = 'bob at vanessa trucking ordered thirteen new steer tires';
+    const third = 'he wants a demo next';
+    const quote = 'vanessa trucking';
+    const said = '$first $second $third';
+
+    late List<ChecklistItem> topics;
+
+    setUp(() async {
+      topics = [
+        ...(await const BuiltInChecklistSource().load()).first.items,
+        ChecklistItem(
+          label: 'Business name',
+          criteria: 'The name of the comoany being visited during a stop',
+        ),
+      ];
+    });
+
+    FakeJudge judgeSaying(String pick) => FakeJudge((p) => isConfirm(p)
+        ? pick
+        : isAlso(p)
+            ? 'YES'
+            : 'Business name | $quote');
+
+    test('the confirm and the second question see the sentence the words sit '
+        'in, and the proof stays the exact words', () async {
+      final judge = judgeSaying('Contact');
+      final engine = RereadEngine(judge);
+      await engine.begin(topics);
+
+      final result = await engine.check(said, topics,
+          sentenceEnds: [first.length, first.length + 1 + second.length]);
+
+      expect(result.hits.single.label, 'Business name');
+      expect(result.hits.single.quote, quote);
+      for (final prompt in [
+        judge.asked.where(isConfirm).single,
+        judge.asked.where(isAlso).single,
+      ]) {
+        expect(prompt, contains('"$second"'));
+        expect(prompt, contains('"$quote"'));
+        expect(prompt, isNot(contains(first)));
+        expect(prompt, isNot(contains(third)));
+      }
+    });
+
+    test('while the sentence is still being said the confirm sees it so far',
+        () async {
+      final judge = judgeSaying('Business name');
+      final engine = RereadEngine(judge);
+      await engine.begin(topics);
+
+      await engine.check('$first $second', topics,
+          sentenceEnds: [first.length]);
+
+      expect(judge.asked.where(isConfirm).single, contains('"$second"'));
+      expect(judge.asked.where(isConfirm).single, isNot(contains(first)));
+    });
+
+    test('words the confirm finds in no topic are refused even when the '
+        'sentence proves one', () async {
+      final judge = judgeSaying('NONE');
+      final engine = RereadEngine(judge);
+      await engine.begin(topics);
+
+      final result = await engine.check(said, topics,
+          sentenceEnds: [first.length, first.length + 1 + second.length]);
+
+      expect(result.hits, isEmpty);
+      expect(judge.asked.where(isAlso), isEmpty);
+    });
+  });
+
   group('task part', () {
     final calendar = TaskCalendar(DateTime(2026, 10, 29));
 

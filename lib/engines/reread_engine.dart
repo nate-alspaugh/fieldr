@@ -151,21 +151,22 @@ $taskJob
 
 Answer only with task lines. If there is no new task, answer NONE.''';
 
-  static const String confirmTemplate = '''
+  static const String confirmHead = '''
 A field sales rep said these exact words during a customer visit:
 "{{quote}}"
 
-{{items}}
-
-Which one of these topics do these words prove on their own? Answer with only the topic name. If they prove none of them, answer NONE.''';
-
-  static const String alsoTemplate = '''
-A field sales rep said these exact words during a customer visit:
-"{{quote}}"
+They come from this sentence, which only shows what they refer to:
+"{{sentence}}"
 
 {{items}}
 
-Do these words prove the topic "{{topic}}" on their own? Answer YES or NO.''';
+''';
+
+  static const String confirmTemplate =
+      '${confirmHead}Which one of these topics do these words prove on their own? Answer with only the topic name. If they prove none of them, answer NONE.';
+
+  static const String alsoTemplate =
+      '${confirmHead}Do these words prove the topic "{{topic}}" on their own? Answer YES or NO.';
 
   static const String summaryTemplate = '''
 Below is the start of a speech-to-text recap of a customer visit, spoken by a field sales rep.
@@ -295,8 +296,8 @@ Write a short summary of it in under 80 words. Keep every name, company, product
       final item = asking.firstWhere((i) => i.label == hit.label);
       if (item.evidence != exact) {
         final confirming = Stopwatch()..start();
-        final ok = await _confirms(
-            item, exact, transcript.indexOf(exact), sentenceEnds, items);
+        final ok =
+            await _confirms(item, exact, transcript, sentenceEnds, items);
         confirmMs += confirming.elapsedMilliseconds;
         if (!ok) {
           refused.add('${hit.label}<-"${Quotes.clip(exact)}"');
@@ -411,19 +412,35 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     return TaskReply(lines: lines, same: same, rejected: rejected);
   }
 
+  static String sentenceAround(
+    String transcript,
+    int at,
+    int end,
+    List<int> sentenceEnds,
+  ) {
+    final from = sentenceEnds.lastWhere((e) => e <= at, orElse: () => 0);
+    final to = sentenceEnds.firstWhere((e) => e >= end,
+        orElse: () => transcript.length);
+    return transcript
+        .substring(from, to < transcript.length ? to : transcript.length)
+        .trim();
+  }
+
   Future<bool> _confirms(
     ChecklistItem item,
     String quote,
-    int at,
+    String transcript,
     List<int> sentenceEnds,
     List<ChecklistItem> topics,
   ) async {
+    final at = transcript.indexOf(quote);
     final end = at + quote.length;
     final sentence = sentenceEnds.where((e) => e < end).length;
     final ended = sentence < sentenceEnds.length;
+    final said = sentenceAround(transcript, at, end, sentenceEnds);
     final vote = _votes['${item.label}|$quote|$ended'] ??=
         _Vote(item.label, at, end, sentence,
-            await _asks(item, quote, ended, topics));
+            await _asks(item, quote, said, ended, topics));
     if (!ended) {
       return vote.yes &&
           !_votes.values.any((other) =>
@@ -441,51 +458,57 @@ Write a short summary of it in under 80 words. Keep every name, company, product
   Future<bool> _asks(
     ChecklistItem item,
     String quote,
+    String said,
     bool ended,
     List<ChecklistItem> topics,
   ) async {
-    final key = '$quote|$ended';
+    final key = '$said|$quote|$ended';
     final earlier = _confirmReplies[key];
-    final reply =
-        earlier ?? (_confirmReplies[key] = await _confirmReply(quote, topics));
+    final reply = earlier ??
+        (_confirmReplies[key] =
+            await _confirmReply(confirmPrompt(said, quote, topics)));
     final picked = Quotes.parseLines(reply.text, [for (final t in topics) t.label]);
     final first = picked.isEmpty ? null : picked.first.label;
     final also = first == null || first == item.label
         ? null
-        : await _alsoProves(item, quote, topics);
+        : await _alsoProves(item, said, quote, topics);
     final yes = first == item.label || (also?.yes ?? false);
     DiagLog.line('FNCONFIRM ${item.label} ${yes ? 'yes' : 'no'} '
         'picked=${first ?? 'none'} '
         '${earlier == null ? reply.millis : 0}ms quote="$quote" '
+        'said="${Quotes.clip(said)}" '
         'raw="${Quotes.clip(reply.text)}"${earlier == null ? '' : ' sameAsk'}'
         '${also == null ? '' : ' also=${also.yes ? 'yes' : 'no'} alsoMs=${also.reply.millis} alsoRaw="${Quotes.clip(also.reply.text)}"'}');
     return yes;
   }
 
+  static String confirmPrompt(
+    String said,
+    String quote,
+    List<ChecklistItem> topics, [
+    String? topic,
+  ]) =>
+      (topic == null ? confirmTemplate : alsoTemplate)
+          .replaceAll('{{sentence}}', said)
+          .replaceAll('{{quote}}', quote)
+          .replaceAll('{{items}}', Quotes.itemsBlockFor(topics))
+          .replaceAll('{{topic}}', topic ?? '');
+
   Future<({bool yes, Reply reply})> _alsoProves(
     ChecklistItem item,
+    String said,
     String quote,
     List<ChecklistItem> topics,
   ) async {
-    final turn = await _judge.open(maxOutputTokens: confirmReplyTokens);
-    final Reply reply;
-    try {
-      reply = await turn.ask(alsoTemplate
-          .replaceAll('{{quote}}', quote)
-          .replaceAll('{{items}}', Quotes.itemsBlockFor(topics))
-          .replaceAll('{{topic}}', item.label));
-    } finally {
-      await turn.close();
-    }
+    final reply =
+        await _confirmReply(confirmPrompt(said, quote, topics, item.label));
     return (yes: reply.text.trim().toUpperCase().startsWith('YES'), reply: reply);
   }
 
-  Future<Reply> _confirmReply(String quote, List<ChecklistItem> topics) async {
+  Future<Reply> _confirmReply(String prompt) async {
     final turn = await _judge.open(maxOutputTokens: confirmReplyTokens);
     try {
-      return await turn.ask(confirmTemplate
-          .replaceAll('{{quote}}', quote)
-          .replaceAll('{{items}}', Quotes.itemsBlockFor(topics)));
+      return await turn.ask(prompt);
     } finally {
       await turn.close();
     }
