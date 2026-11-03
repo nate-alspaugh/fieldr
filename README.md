@@ -144,8 +144,7 @@ lib/
 ├── note_book.dart              lists, topics, note details, edits, undo log (database)
 ├── note_book_schema.dart       the step 3 tables
 ├── note_models.dart            lists, topics, pulled items, topic results, lines
-├── note_writers.dart           summary and title writer; topic-by-voice writer;
-│                               3 made-up examples drafted for each added topic
+├── note_writers.dart           summary and title writer; topic-by-voice writer
 ├── live_tasks.dart             tasks during a note: when to ask, Pulled so far, save
 ├── judge_gate.dart             one AI turn at a time across checks and writers
 ├── dev_auto_notes.dart         dev only: replays clip copies through the screens,

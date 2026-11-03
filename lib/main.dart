@@ -78,13 +78,6 @@ Future<void> main() async {
     });
     unawaited(facts.wake());
   }
-  final examples = services.examples;
-  if (examples != null) {
-    services.readiness.addListener(() {
-      if (services.readiness.isReady) unawaited(examples.wake());
-    });
-    unawaited(examples.wake());
-  }
   if (DevAutoNotes.enabled && speech is FeedTranscriber) {
     unawaited(
       DevAutoNotes(
@@ -205,10 +198,6 @@ Future<AppServices> _services() async {
       places: DevicePlaces(lookupOff: _noLookup, gpsOff: Platform.isMacOS),
     ),
     facts: FactKeeper(book: book, writer: GemmaFactWriter(model, judge)),
-    examples: TopicExamples(
-      book: book,
-      writer: GemmaExampleWriter(model, judge),
-    ),
     tipWriter: GemmaTipWriter(model, judge),
     briefs: BriefDesk(
       book: book,
