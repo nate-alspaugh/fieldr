@@ -199,6 +199,7 @@ lib/
 ├── app_paths.dart              where files live on each platform
 ├── transcriber.dart            the speech seam
 ├── sherpa_transcriber.dart     mic -> PCM -> streaming ASR
+├── mic_stream.dart             keeps mic audio 16 kHz mono, whatever format the mic opens
 ├── spoken_timeline.dart        when each word was spoken
 ├── coverage_checklist.dart     checklist data, JSON both ways
 ├── checklist_source.dart       the built-in checklist
