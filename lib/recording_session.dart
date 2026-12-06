@@ -89,16 +89,14 @@ class RecordingSession extends ChangeNotifier {
   final List<Spoken> _sentences = [];
   final Stopwatch _elapsed = Stopwatch();
 
-  static const Duration checkEvery = Duration(milliseconds: 250);
   static const Duration justNowFor = Duration(seconds: 6);
-  static const int minNewChars = 12;
 
   RecordingPhase _phase = RecordingPhase.idle;
-  Timer? _checkTimer;
   Timer? _clockTimer;
   bool _judging = false;
   bool _watching = false;
-  String _checked = '';
+  bool _needsCheck = false;
+  Future<void>? _activeCheck;
   int _checks = 0;
   String? _matched;
   String? _savedNoteId;
@@ -210,7 +208,6 @@ class RecordingSession extends ChangeNotifier {
       ..start();
     await control?.show(paused: false, elapsed: Duration.zero);
     await speech.start();
-    _checkTimer = Timer.periodic(checkEvery, (_) => _tick());
     _clockTimer = Timer.periodic(
       const Duration(seconds: 1),
       (_) => notifyListeners(),
@@ -364,11 +361,15 @@ class RecordingSession extends ChangeNotifier {
   }
 
   Future<void> _finalCheck() async {
+    _needsCheck = false;
+    if (_activeCheck != null) {
+      await _activeCheck;
+    }
     while (_judging) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
     final sw = Stopwatch()..start();
-    await _tick(force: true);
+    await _runCheck(force: true);
     await engine.end();
     _watching = false;
     _detach();
@@ -481,8 +482,6 @@ class RecordingSession extends ChangeNotifier {
   }
 
   void _stopTimers() {
-    _checkTimer?.cancel();
-    _checkTimer = null;
     _clockTimer?.cancel();
     _clockTimer = null;
   }
@@ -501,9 +500,19 @@ class RecordingSession extends ChangeNotifier {
       _elapsed.elapsedMilliseconds,
       committedChars: speech.committedText.length,
     );
+    if (!_watching || _phase == RecordingPhase.finishing) return;
+    _needsCheck = true;
+    _activeCheck ??= _drainChecks().whenComplete(() => _activeCheck = null);
   }
 
-  Future<void> _tick({bool force = false}) async {
+  Future<void> _drainChecks() async {
+    while (_needsCheck && _watching && _phase != RecordingPhase.finishing) {
+      _needsCheck = false;
+      await _runCheck(force: false);
+    }
+  }
+
+  Future<void> _runCheck({required bool force}) async {
     if (_judging || !_watching) return;
     final asked = [for (final t in visibleTopics) t.item];
     final full = transcript;
@@ -511,12 +520,7 @@ class RecordingSession extends ChangeNotifier {
     final committed = speech.committedText;
     final ask = _tasks.ask(committed);
     if (asked.isEmpty && ask == null) return;
-    if (!force && ask == null) {
-      if (full == _checked) return;
-      if (_delta(full).trim().length < minNewChars) return;
-    }
     _judging = true;
-    _checked = full;
     final sentences = _tasks.sentences;
     try {
       final result = await engine.check(
@@ -575,17 +579,6 @@ class RecordingSession extends ChangeNotifier {
     } finally {
       _judging = false;
     }
-  }
-
-  String _delta(String full) {
-    if (_checked.isEmpty) return full;
-    if (full.startsWith(_checked)) return full.substring(_checked.length);
-    final overlap = _checked.length > 40
-        ? _checked.substring(_checked.length - 40)
-        : _checked;
-    final at = full.lastIndexOf(overlap);
-    if (at >= 0) return full.substring(at + overlap.length);
-    return full.length > 120 ? full.substring(full.length - 120) : full;
   }
 
   bool _disposed = false;

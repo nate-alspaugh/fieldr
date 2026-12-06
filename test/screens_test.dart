@@ -150,6 +150,7 @@ void main() {
       expect(find.text('0 of 3 covered'), findsOneWidget);
       expect(find.text('Fleet visits list'), findsOneWidget);
       h.speech.say('met with rick over at springsteen trucking');
+      h.speech.endSentence();
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('1 of 3 covered'), findsOneWidget);
@@ -295,6 +296,7 @@ void main() {
       final list = await tester.runAsync(listOf);
       await show(tester, RecordingScreen(list: list));
       h.speech.say('karen asked if i can send the q4 pricing by friday');
+      h.speech.endSentence();
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('1 task so far'), findsOneWidget);

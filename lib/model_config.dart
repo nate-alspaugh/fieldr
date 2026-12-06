@@ -20,7 +20,7 @@ class ModelConfig {
   static const bool asrEndpoints =
       bool.fromEnvironment('FN_ASR_ENDPOINTS', defaultValue: true);
 
-  static const int llmMaxTokens = 2048;
+  static const int llmMaxTokens = 4096;
 
   static const String llmModelFileName = 'gemma-4-E2B-it.litertlm';
 

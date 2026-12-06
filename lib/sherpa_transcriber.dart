@@ -92,8 +92,8 @@ class SherpaTranscriber implements Transcriber {
           ),
           enableEndpoint: ModelConfig.asrEndpoints,
           rule1MinTrailingSilence: 2.4,
-          rule2MinTrailingSilence: 1.2,
-          rule3MinUtteranceLength: 20,
+          rule2MinTrailingSilence: 0.8,
+          rule3MinUtteranceLength: 10,
         ),
       );
       _available = true;

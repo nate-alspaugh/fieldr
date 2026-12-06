@@ -59,5 +59,53 @@ void main() {
     expect(block, contains('MADE-UP EXAMPLES (never in the recap): "will swing over there next thursday"'));
     expect(Quotes.blockFor(ChecklistItem(label: 'Financing')),
         isNot(contains("EXAMPLES")));
+    expect(Quotes.blockFor(ChecklistItem(label: 'Financing')),
+        isNot(contains('WHAT IT MEANS')));
+  });
+
+  test('number normalization and skipped filler words still snap verbatim', () {
+    const asr =
+        'booked him for the fourteenth at nine a m and running um forty trucks';
+
+    expect(
+      Quotes.verbatimFrom('booked him for the 14th at 9am', asr),
+      'booked him for the fourteenth at nine a m',
+    );
+    expect(
+      Quotes.verbatimFrom('running 40 trucks', asr),
+      'running um forty trucks',
+    );
+  });
+
+  test('a topic name inside another topic quote never breaks parsing', () {
+    const known = ['Contact', 'Pricing', 'Next visit'];
+    const raw = 'Contact | told rick about pricing and next visit\n'
+        'Pricing | pricing on the new tires\n'
+        'Next visit | back next tuesday';
+
+    final hits = Quotes.parseLines(raw, known);
+
+    expect(hits.map((h) => h.label), ['Contact', 'Pricing', 'Next visit']);
+    expect(hits[0].quote, 'told rick about pricing and next visit');
+    expect(hits[1].quote, 'pricing on the new tires');
+    expect(hits[2].quote, 'back next tuesday');
+  });
+
+  test('overlapping custom labels prefer the longer label cleanly', () {
+    const known = ['Pricing', 'Pricing tiers'];
+    const raw = 'Pricing tiers | walked through tier two\n'
+        'Pricing | quoted five hundred bucks';
+
+    final hits = Quotes.parseLines(raw, known);
+
+    expect(hits.map((h) => h.label), ['Pricing tiers', 'Pricing']);
+    expect(hits[0].quote, 'walked through tier two');
+    expect(hits[1].quote, 'quoted five hundred bucks');
+  });
+
+  test('blank labels in known list never loop or match', () {
+    const known = ['', '   ', 'Contact'];
+    final hits = Quotes.parseLines('Contact | met with rick', known);
+    expect(hits.map((h) => h.label), ['Contact']);
   });
 }

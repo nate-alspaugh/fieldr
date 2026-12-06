@@ -12,19 +12,6 @@ class RunningSummary {
   final int upTo;
 }
 
-class _Vote {
-  const _Vote(this.label, this.start, this.end, this.sentence, this.yes);
-
-  final String label;
-  final int start;
-  final int end;
-  final int sentence;
-  final bool yes;
-
-  bool overlaps(_Vote other) =>
-      other.label == label && other.start < end && start < other.end;
-}
-
 class RereadEngine implements CoverageEngine {
   RereadEngine(this._judge, {this.windowTokens = ModelConfig.llmMaxTokens});
 
@@ -36,6 +23,7 @@ class RereadEngine implements CoverageEngine {
   static const int keepNewestChars = 300;
   static const int refoldAboveChars = 900;
   static const int topicReplyTokens = 64;
+  static const int maxTopicReplyTokens = 384;
   static const int minReplyTokens = 64;
   static const int replyMarginTokens = 16;
   static const int taskReplyTokens = 256;
@@ -43,7 +31,7 @@ class RereadEngine implements CoverageEngine {
   static const int summaryReplyTokens = 120;
 
   final Set<String> _open = {};
-  final Map<String, _Vote> _votes = {};
+  final Map<String, bool> _votes = {};
   RunningSummary? _summary;
 
   int _checks = 0;
@@ -56,13 +44,12 @@ class RereadEngine implements CoverageEngine {
 
   static const String intro =
       'Below is a live speech-to-text recap of a customer visit, spoken by a '
-      'field sales rep. It has no punctuation or capitals, and the last word '
-      'may be cut off.';
+      'field sales rep. It has no punctuation or capitals.';
 
   static const String topicRules = '''
-A topic counts as covered only when words already in the recap prove it on their own. Do not guess what the speaker is about to say.
+A topic counts as covered only when words already in the recap genuinely prove it. Mentioning a related word in passing is not enough, and do not guess what the speaker is about to say.
 
-For each covered topic, copy the shortest phrase from the recap that fully proves it, word for word. Leave out the words around it that do not help prove it. Never use the same words for two topics. Write no line at all for a topic that is not covered.''';
+For each covered topic, copy the shortest phrase from the recap that fully proves it, word for word. Leave out unrelated words around it. Write no line at all for a topic that is not covered.''';
 
   static const String template = '''
 $intro
@@ -118,28 +105,6 @@ If the newest sentences say again a task already listed (the same thing to do, w
 SAME | task: T number | words: the words in the newest sentences that say it again
 If the newest sentences hold no new task, write NO TASK.''';
 
-  static const String combined = '''
-$intro
-
-The recap so far:
-{{recap}}
-
-You have two jobs: topics, then tasks.
-
-JOB 1: TOPICS
-Topics to look for in the recap:
-{{items}}
-
-$topicRules
-
-Topic lines look like this:
-topic name | exact words from the recap
-
-JOB 2: TASKS
-$taskJob
-
-Answer with the topic lines first, then the task lines. Write nothing for a job that has nothing. If both have nothing, answer NONE.''';
-
   static const String tasksOnly = '''
 $intro
 
@@ -151,12 +116,15 @@ $taskJob
 Answer only with task lines. If there is no new task, answer NONE.''';
 
   static const String confirmTemplate = '''
-A field sales rep said these exact words during a customer visit:
-"{{quote}}"
+A field sales rep said this during a customer visit:
+"{{sentence}}"
 
-{{items}}
+Quoted proof: "{{quote}}"
 
-Which one of these topics do these words prove on their own? Answer with only the topic name. If they prove none of them, answer NONE.''';
+Topic to check:
+{{item}}
+
+Do the rep's words above genuinely cover this topic on their own (not just mention a word in passing)? Answer ONLY YES or NO.''';
 
   static const String summaryTemplate = '''
 Below is the start of a speech-to-text recap of a customer visit, spoken by a field sales rep.
@@ -178,9 +146,13 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     _summary = null;
   }
 
+  static int topicReplyTokensFor(int itemCount) =>
+      (itemCount * 28).clamp(topicReplyTokens, maxTopicReplyTokens);
+
   List<ChecklistItem> _asking(List<ChecklistItem> items) => [
         for (final item in items)
-          if (item.status != Coverage.covered || _open.contains(item.label))
+          if (!item.isBlank &&
+              (item.status != Coverage.covered || _open.contains(item.label)))
             item,
       ];
 
@@ -200,22 +172,17 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     TaskAsk? tasks,
     RunningSummary? summary,
   ]) {
-    final base = tasks == null
-        ? template
-        : asking.isEmpty
-            ? tasksOnly
-            : combined;
-    var prompt = base
-        .replaceAll('{{recap}}', _recap(transcript, summary))
-        .replaceAll('{{items}}', Quotes.itemsBlockFor(asking));
     if (tasks != null) {
-      prompt = prompt
+      return tasksOnly
+          .replaceAll('{{recap}}', _recap(transcript, summary))
           .replaceAll('{{newPart}}', tasks.newPart)
           .replaceAll('{{calendar}}', tasks.calendar.block)
           .replaceAll('{{people}}', tasks.peopleBlock)
           .replaceAll('{{open}}', tasks.openBlock);
     }
-    return prompt;
+    return template
+        .replaceAll('{{recap}}', _recap(transcript, summary))
+        .replaceAll('{{items}}', Quotes.itemsBlockFor(asking));
   }
 
   @override
@@ -229,49 +196,50 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     if (asking.isEmpty && tasks == null) return CheckResult.nothing;
     await _counting;
     final sw = Stopwatch()..start();
-    final maxOut = tasks == null ? topicReplyTokens : taskReplyTokens;
-    var prompt = promptFor(transcript, asking, tasks);
-    var size = await _size(prompt, maxOut);
-    var summarizedMs = 0;
-    var usedSummary = false;
-    if (size.tokens + maxOut > switchAt * windowTokens) {
-      final from = _summary?.upTo ?? 0;
-      if (transcript.length - from > refoldAboveChars ||
-          (_summary == null && transcript.length > keepNewestChars)) {
-        final summarizing = Stopwatch()..start();
-        await _summarize(transcript, size.tokens);
-        summarizedMs = summarizing.elapsedMilliseconds;
-      }
-      usedSummary = _summary != null;
-      if (usedSummary) {
-        prompt = promptFor(transcript, asking, tasks, _summary);
-        size = await _size(prompt, maxOut);
-      }
+
+    final hits = <TopicHit>[];
+    if (asking.isNotEmpty) {
+      hits.addAll(
+        await _checkTopics(transcript, asking, sentenceEnds: sentenceEnds),
+      );
     }
-    final sized = size.tokens;
-    final room = windowTokens - replyMarginTokens - sized;
-    final replyCap = maxOut <= room
-        ? maxOut
-        : room < minReplyTokens
-            ? minReplyTokens
-            : room;
-    final turn = await _judge.open(maxOutputTokens: replyCap);
+
+    final taskReply = tasks == null
+        ? TaskReply.none
+        : await _checkTasks(transcript, tasks);
+
+    sw.stop();
+    return CheckResult(
+      hits: hits,
+      millis: sw.elapsedMilliseconds,
+      tasks: taskReply,
+    );
+  }
+
+  Future<List<TopicHit>> _checkTopics(
+    String transcript,
+    List<ChecklistItem> asking, {
+    required List<int> sentenceEnds,
+  }) async {
+    final sw = Stopwatch()..start();
+    final maxOut = topicReplyTokensFor(asking.length);
+    final prepared = await _preparePrompt(
+      transcript: transcript,
+      maxOut: maxOut,
+      build: (s) => promptFor(transcript, asking, null, s),
+    );
+    final turn = await _judge.open(maxOutputTokens: prepared.replyCap);
     final setupMs = sw.elapsedMilliseconds;
     final Reply reply;
     try {
-      reply = await turn.ask(prompt);
+      reply = await turn.ask(prepared.prompt);
     } finally {
       await turn.close();
     }
     final n = ++_checks;
 
-    final topicRows = <String>[];
-    final taskRows = <String>[];
-    for (final row in reply.text.split('\n')) {
-      (TaskLines.isTaskLine(row) ? taskRows : topicRows).add(row);
-    }
-    final claimed = Quotes.parseLines(
-        topicRows.join('\n'), [for (final i in asking) i.label]);
+    final claimed =
+        Quotes.parseLines(reply.text, [for (final i in asking) i.label]);
     final hits = <TopicHit>[];
     final rejected = <String>[];
     final refused = <String>[];
@@ -285,8 +253,14 @@ Write a short summary of it in under 80 words. Keep every name, company, product
       final item = asking.firstWhere((i) => i.label == hit.label);
       if (item.evidence != exact) {
         final confirming = Stopwatch()..start();
+        final at = transcript.lastIndexOf(exact);
         final ok = await _confirms(
-            item, exact, transcript.indexOf(exact), sentenceEnds, items);
+          item,
+          exact,
+          at < 0 ? 0 : at,
+          transcript,
+          sentenceEnds,
+        );
         confirmMs += confirming.elapsedMilliseconds;
         if (!ok) {
           refused.add('${hit.label}<-"${Quotes.clip(exact)}"');
@@ -302,37 +276,116 @@ Write a short summary of it in under 80 words. Keep every name, company, product
           if (Quotes.reachesEnd(hit.quote, transcript)) hit.label,
       ]);
 
-    final taskReply =
-        tasks == null ? TaskReply.none : _taskReply(taskRows, tasks.newPart);
     sw.stop();
-    final head = 'FNCHECK engine=$name n=$n '
+    final head = 'FNCHECK engine=$name job=topics n=$n '
         'total=${sw.elapsedMilliseconds}ms setup=${setupMs}ms '
         'ttft=${reply.firstTokenMs}ms outTok=${reply.outTokens} '
-        'promptChars=${prompt.length} promptTokSized=$sized ';
+        'promptChars=${prepared.prompt.length} promptTokSized=${prepared.sized} ';
     final tail = 'window=$windowTokens '
-        'tasks=${tasks == null ? 'no' : 'yes'} '
         'confirmMs=$confirmMs '
-        '${summarizedMs > 0 ? 'summarizedMs=$summarizedMs ' : ''}'
-        '${usedSummary ? 'summaryUpTo=${_summary!.upTo} ' : ''}'
-        '${sized + maxOut > switchAt * windowTokens ? 'overBudget ' : ''}'
-        '${replyCap < maxOut ? 'replyCap=$replyCap ' : ''}'
+        '${prepared.summarizedMs > 0 ? 'summarizedMs=${prepared.summarizedMs} ' : ''}'
+        '${prepared.usedSummary ? 'summaryUpTo=${_summary!.upTo} ' : ''}'
+        '${prepared.sized + maxOut > switchAt * windowTokens ? 'overBudget ' : ''}'
+        '${prepared.replyCap < maxOut ? 'replyCap=${prepared.replyCap} ' : ''}'
         'asked=${[for (final i in asking) i.label]} '
         'hits=${[for (final h in hits) h.label]} open=${_open.toList()} '
         '${rejected.isEmpty ? '' : 'rejected=$rejected '}'
         '${refused.isEmpty ? '' : 'refused=$refused '}'
+        'raw="${Quotes.clip(reply.text)}"';
+    _logOrCount(n, prepared, head, tail);
+    return hits;
+  }
+
+  Future<TaskReply> _checkTasks(String transcript, TaskAsk tasks) async {
+    final sw = Stopwatch()..start();
+    const maxOut = taskReplyTokens;
+    final prepared = await _preparePrompt(
+      transcript: transcript,
+      maxOut: maxOut,
+      build: (s) => promptFor(transcript, const [], tasks, s),
+    );
+    final turn = await _judge.open(maxOutputTokens: prepared.replyCap);
+    final setupMs = sw.elapsedMilliseconds;
+    final Reply reply;
+    try {
+      reply = await turn.ask(prepared.prompt);
+    } finally {
+      await turn.close();
+    }
+    final n = ++_checks;
+    final taskRows = [
+      for (final row in reply.text.split('\n'))
+        if (TaskLines.isTaskLine(row)) row,
+    ];
+    final taskReply = _taskReply(taskRows, tasks.newPart);
+    sw.stop();
+    final head = 'FNCHECK engine=$name job=tasks n=$n '
+        'total=${sw.elapsedMilliseconds}ms setup=${setupMs}ms '
+        'ttft=${reply.firstTokenMs}ms outTok=${reply.outTokens} '
+        'promptChars=${prepared.prompt.length} promptTokSized=${prepared.sized} ';
+    final tail = 'window=$windowTokens '
+        '${prepared.summarizedMs > 0 ? 'summarizedMs=${prepared.summarizedMs} ' : ''}'
+        '${prepared.usedSummary ? 'summaryUpTo=${_summary!.upTo} ' : ''}'
+        '${prepared.sized + maxOut > switchAt * windowTokens ? 'overBudget ' : ''}'
+        '${prepared.replyCap < maxOut ? 'replyCap=${prepared.replyCap} ' : ''}'
         'taskLines=${taskReply.lines.length} same=${taskReply.same.length} '
         '${taskReply.rejected.isEmpty ? '' : 'taskRejected=${taskReply.rejected} '}'
         'raw="${Quotes.clip(reply.text)}"';
-    if (size.measured) {
-      DiagLog.line('${head}promptTok=$sized measuredBeforeAsk $tail');
-    } else {
-      _counting = Future(() => _count(n, prompt, head, tail));
+    _logOrCount(n, prepared, head, tail);
+    return taskReply;
+  }
+
+  Future<_PreparedPrompt> _preparePrompt({
+    required String transcript,
+    required int maxOut,
+    required String Function(RunningSummary? summary) build,
+  }) async {
+    var prompt = build(null);
+    var size = await _size(prompt, maxOut);
+    var summarizedMs = 0;
+    var usedSummary = false;
+    if (size.tokens + maxOut > switchAt * windowTokens) {
+      final from = _summary?.upTo ?? 0;
+      if (transcript.length - from > refoldAboveChars ||
+          (_summary == null && transcript.length > keepNewestChars)) {
+        final summarizing = Stopwatch()..start();
+        await _summarize(transcript, size.tokens);
+        summarizedMs = summarizing.elapsedMilliseconds;
+      }
+      usedSummary = _summary != null;
+      if (usedSummary) {
+        prompt = build(_summary);
+        size = await _size(prompt, maxOut);
+      }
     }
-    return CheckResult(
-      hits: hits,
-      millis: sw.elapsedMilliseconds,
-      tasks: taskReply,
+    final sized = size.tokens;
+    final room = windowTokens - replyMarginTokens - sized;
+    final replyCap = maxOut <= room
+        ? maxOut
+        : room < minReplyTokens
+            ? minReplyTokens
+            : room;
+    return _PreparedPrompt(
+      prompt: prompt,
+      sized: sized,
+      measured: size.measured,
+      replyCap: replyCap,
+      summarizedMs: summarizedMs,
+      usedSummary: usedSummary,
     );
+  }
+
+  void _logOrCount(
+    int n,
+    _PreparedPrompt prepared,
+    String head,
+    String tail,
+  ) {
+    if (prepared.measured) {
+      DiagLog.line('${head}promptTok=${prepared.sized} measuredBeforeAsk $tail');
+    } else {
+      _counting = _counting.then((_) => _count(n, prepared.prompt, head, tail));
+    }
   }
 
   Future<({int tokens, bool measured})> _size(String prompt, int maxOut) async {
@@ -371,7 +424,9 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     final parsed = TaskLines.parse(rows.join('\n'));
     final lines = <TaskLine>[];
     final same = <SameLine>[];
-    final rejected = [for (final b in parsed.bad) 'unreadable "${Quotes.clip(b)}"'];
+    final rejected = [
+      for (final b in parsed.bad) 'unreadable "${Quotes.clip(b)}"',
+    ];
     for (final line in parsed.lines) {
       final exact = Quotes.verbatimFrom(line.quote, newPart);
       if (exact == null) {
@@ -401,40 +456,66 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     return TaskReply(lines: lines, same: same, rejected: rejected);
   }
 
+  static String sentenceAround(
+    String transcript,
+    int at,
+    int length,
+    List<int> sentenceEnds,
+  ) {
+    if (transcript.isEmpty) return '';
+    final quoteEnd = (at + length).clamp(0, transcript.length);
+    if (sentenceEnds.isNotEmpty) {
+      var start = 0;
+      var end = transcript.length;
+      for (final boundary in sentenceEnds) {
+        final b = boundary.clamp(0, transcript.length);
+        if (b <= at) {
+          start = b;
+        } else {
+          end = b;
+          break;
+        }
+      }
+      final span = transcript.substring(start, end).trim();
+      if (span.isNotEmpty) return span;
+    }
+    if (transcript.length <= 240) return transcript.trim();
+    var start = (at - 100).clamp(0, transcript.length);
+    var end = (quoteEnd + 100).clamp(0, transcript.length);
+    while (start > 0 && transcript[start - 1] != ' ') {
+      start--;
+    }
+    while (end < transcript.length && transcript[end] != ' ') {
+      end++;
+    }
+    return transcript.substring(start, end).trim();
+  }
+
   Future<bool> _confirms(
     ChecklistItem item,
     String quote,
     int at,
+    String transcript,
     List<int> sentenceEnds,
-    List<ChecklistItem> topics,
   ) async {
-    final end = at + quote.length;
-    final sentence = sentenceEnds.where((e) => e < end).length;
-    final ended = sentence < sentenceEnds.length;
-    final vote = _votes['${item.label}|$quote|$ended'] ??=
-        _Vote(item.label, at, end, sentence, await _asks(item, quote, topics));
-    if (!ended) {
-      return vote.yes &&
-          !_votes.values.any((other) =>
-              other.label == vote.label &&
-              other.sentence == sentence &&
-              !other.yes);
-    }
-    var balance = 0;
-    for (final other in _votes.values) {
-      if (other.overlaps(vote)) balance += other.yes ? 1 : -1;
-    }
-    return vote.yes && balance >= 0;
+    final sentence = sentenceAround(transcript, at, quote.length, sentenceEnds);
+    final key = '${item.label}|${Quotes.flatten(quote)}|${Quotes.flatten(sentence)}';
+    final cached = _votes[key];
+    if (cached != null) return cached;
+    final yes = await _asks(item, quote, sentence);
+    _votes[key] = yes;
+    return yes;
   }
 
   Future<bool> _asks(
     ChecklistItem item,
     String quote,
-    List<ChecklistItem> topics,
+    String sentence,
   ) async {
     final prompt = confirmTemplate
+        .replaceAll('{{sentence}}', sentence)
         .replaceAll('{{quote}}', quote)
-        .replaceAll('{{items}}', Quotes.itemsBlockFor(topics));
+        .replaceAll('{{item}}', Quotes.blockFor(item));
     final turn = await _judge.open(maxOutputTokens: confirmReplyTokens);
     final Reply reply;
     try {
@@ -442,11 +523,14 @@ Write a short summary of it in under 80 words. Keep every name, company, product
     } finally {
       await turn.close();
     }
-    final picked = Quotes.parseLines(reply.text, [for (final t in topics) t.label]);
-    final yes = picked.isNotEmpty && picked.first.label == item.label;
+    final answer = reply.text
+        .replaceAll(RegExp(r'<\|?[a-z_]+\|?>'), ' ')
+        .trim()
+        .toLowerCase();
+    final yes = RegExp(r'^yes\b').hasMatch(answer);
     DiagLog.line('FNCONFIRM ${item.label} ${yes ? 'yes' : 'no'} '
-        'picked=${picked.isEmpty ? 'none' : picked.first.label} '
-        '${reply.millis}ms quote="$quote" raw="${Quotes.clip(reply.text)}"');
+        '${reply.millis}ms quote="$quote" sentence="${Quotes.clip(sentence)}" '
+        'raw="${Quotes.clip(reply.text)}"');
     return yes;
   }
 
@@ -482,4 +566,22 @@ Write a short summary of it in under 80 words. Keep every name, company, product
 
   @override
   Future<void> end() => _counting;
+}
+
+class _PreparedPrompt {
+  const _PreparedPrompt({
+    required this.prompt,
+    required this.sized,
+    required this.measured,
+    required this.replyCap,
+    required this.summarizedMs,
+    required this.usedSummary,
+  });
+
+  final String prompt;
+  final int sized;
+  final bool measured;
+  final int replyCap;
+  final int summarizedMs;
+  final bool usedSummary;
 }

@@ -44,10 +44,15 @@ void main() {
         lock: client == null ? null : NoteLock(name: client),
       );
 
-  test('topics tick live with their quote and spoken time', () async {
+  test('topics tick live once a sentence ends, not on unfinished partials',
+      () async {
     final s = session(on: list);
     await s.start();
     h.speech.say('met with rick over at springsteen trucking');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(s.coveredCount, 0);
+    expect(h.engine.checks, 0);
+    h.speech.endSentence();
     await waitFor(() => s.coveredCount == 1);
     final contact = s.visibleTopics.first;
     expect(contact.quote, 'met with rick');
@@ -57,10 +62,12 @@ void main() {
     await s.discard();
   });
 
-  test('pause stops the mic and the timer but checks keep running', () async {
+  test('pause stops the mic and the timer while an ended sentence still checks',
+      () async {
     final s = session(on: list);
     await s.start();
     h.speech.say('met with rick and we talked payment plans for them');
+    h.speech.endSentence();
     await s.pause();
     expect(s.phase, RecordingPhase.paused);
     expect(h.speech.paused.value, isTrue);
@@ -171,7 +178,7 @@ void main() {
     expect((await h.book.detail(id!))!.taskCount, 1);
   });
 
-  test('every topic covered still asks the engine and reads items', () async {
+  test('every topic covered still asks the engine on later sentences', () async {
     var reads = 0;
     final s = session(
       on: list,
@@ -182,9 +189,11 @@ void main() {
     );
     await s.start();
     h.speech.say('met with rick and we talked payment plans until next wednesday');
+    h.speech.endSentence();
     await waitFor(() => s.coveredCount == 3);
     final before = h.engine.checks;
     h.speech.say('and then we walked the yard together');
+    h.speech.endSentence();
     await waitFor(() => h.engine.checks > before);
     expect(reads, h.engine.checks);
     await s.discard();
@@ -234,6 +243,7 @@ void main() {
     final first = session(on: list);
     await first.start();
     h.speech.say('met with rick');
+    h.speech.endSentence();
     await waitFor(() => first.coveredCount == 1);
     final id = (await first.finish())!;
     final missed = list.copyWith(topics: list.topics.skip(1).toList());
@@ -249,6 +259,7 @@ void main() {
     );
     await follow.start();
     h.speech.say('we set them up on payment plans');
+    h.speech.endSentence();
     await waitFor(() => follow.coveredCount == 1);
     expect(await follow.finish(), id);
     expect(h.archive.fileOf(id, 'followup-1.wav').existsSync(), isTrue);
@@ -412,7 +423,7 @@ void main() {
     h.speech.endSentence();
     await waitFor(() => h.engine.taskAsks.length == 1);
     h.speech.say('and we talked about payment plans for them');
-    await waitFor(() => s.coveredCount == 2);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(h.engine.taskAsks, hasLength(1));
     await s.discard();
   });
@@ -422,6 +433,7 @@ void main() {
     final first = session(on: list);
     await first.start();
     h.speech.say('met with rick');
+    h.speech.endSentence();
     await waitFor(() => first.coveredCount == 1);
     final id = (await first.finish())!;
     await h.book.setTopicCovered(id, 0, false);
@@ -435,6 +447,7 @@ void main() {
     );
     await follow.start();
     h.speech.say('met with rick again today');
+    h.speech.endSentence();
     await waitFor(() => follow.coveredCount == 1);
     await follow.finish();
     expect((await h.book.detail(id))!.topics.first.isCovered, isTrue);
