@@ -93,7 +93,7 @@ class SherpaTranscriber implements Transcriber {
           ),
           enableEndpoint: ModelConfig.asrEndpoints,
           rule1MinTrailingSilence: 2.4,
-          rule2MinTrailingSilence: 0.8,
+          rule2MinTrailingSilence: 1.1,
           rule3MinUtteranceLength: 10,
         ),
       );
@@ -124,8 +124,8 @@ class SherpaTranscriber implements Transcriber {
         encoder: AudioEncoder.pcm16bits,
         sampleRate: ModelConfig.sampleRate,
         numChannels: 1,
-        echoCancel: true,
-        noiseSuppress: true,
+        echoCancel: false,
+        noiseSuppress: false,
         audioInterruption: AudioInterruptionMode.pauseResume,
       ),
       onReopened: (opened) => DiagLog.line('FNASR mic opened as $opened, '

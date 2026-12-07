@@ -4,6 +4,7 @@ import 'package:field_note_capture/checklist_source.dart';
 import 'package:field_note_capture/coverage_checklist.dart';
 import 'package:field_note_capture/engines/reread_engine.dart';
 import 'package:field_note_capture/judge_model.dart';
+import 'package:field_note_capture/live_tasks.dart';
 import 'package:field_note_capture/people.dart';
 import 'package:field_note_capture/task_calendar.dart';
 import 'package:field_note_capture/tasks.dart';
@@ -55,9 +56,6 @@ class _FakeTurn implements JudgeTurn {
   Future<void> close() async => judge.calls.add('close');
 }
 
-bool isConfirm(String prompt) =>
-    prompt.contains('Answer ONLY YES or NO.');
-
 void main() {
   const before =
       'met with rick over at springsteen trucking they are going through a '
@@ -79,110 +77,85 @@ void main() {
     }
   });
 
-  test('a quote the confirm rejects does not prove the asked topic', () async {
-    final judge = FakeJudge((p) => isConfirm(p)
-        ? 'NO'
-        : 'Next visit | met with rick over at springsteen trucking');
+  test('valid topic hits land in a single pass with no second veto LLM call',
+      () async {
+    for (final item in items) {
+      item.clear();
+    }
+    const sentence = 'met with bill over at racon trucking';
+    final judge = FakeJudge(
+      (_) => 'Contact | met with bill over at racon trucking',
+    );
     final engine = RereadEngine(judge);
     await engine.begin(items);
 
-    final result = await engine.check(before, items);
+    final result = await engine.check(sentence, items);
+
+    expect(result.hits.single.label, 'Contact');
+    expect(result.hits.single.quote, 'met with bill over at racon trucking');
+    expect(judge.asked, hasLength(1));
+  });
+
+  test('two topics covered in the same sentence both land when quotes differ',
+      () async {
+    for (final item in items) {
+      item.clear();
+    }
+    const sentence = 'met with rick to work through our payment plans';
+    final judge = FakeJudge(
+      (_) => 'Contact | met with rick\nFinancing | work through our payment plans',
+    );
+    final engine = RereadEngine(judge);
+    await engine.begin(items);
+
+    final result = await engine.check(sentence, items);
+
+    expect(result.hits.map((h) => h.label), ['Contact', 'Financing']);
+    expect(judge.asked, hasLength(1));
+  });
+
+  test('exact same phrase stolen by two topics is rejected for both', () async {
+    for (final item in items) {
+      item.clear();
+    }
+    const sentence = 'we opened up our payment plans for them';
+    final judge = FakeJudge(
+      (_) => 'Contact | opened up our payment plans for them\n'
+          'Financing | we opened up our payment plans for them',
+    );
+    final engine = RereadEngine(judge);
+    await engine.begin(items);
+
+    final result = await engine.check(sentence, items);
 
     expect(result.hits, isEmpty);
-    expect(judge.asked.where(isConfirm), hasLength(1));
-    expect(judge.asked.last, contains('TOPIC: Next visit'));
-    expect(judge.asked.last, isNot(contains('TOPIC: Contact')));
   });
 
-  test('the same refused topic, quote and sentence is not asked twice',
+  test('trivial single filler quotes are rejected, concrete ones survive', () {
+    expect(RereadEngine.isUsableQuote('um'), isFalse);
+    expect(RereadEngine.isUsableQuote('some'), isFalse);
+    expect(RereadEngine.isUsableQuote('the'), isFalse);
+    expect(RereadEngine.isUsableQuote('wednesday'), isTrue);
+    expect(RereadEngine.isUsableQuote('met with bill'), isTrue);
+  });
+
+  test('number normalization snaps ASR words cleanly in a single pass',
       () async {
-    final judge = FakeJudge((p) => isConfirm(p)
-        ? 'NO'
-        : 'Next visit | met with rick over at springsteen trucking');
-    final engine = RereadEngine(judge);
-    await engine.begin(items);
-    await engine.check(before, items, sentenceEnds: [before.length]);
-    await engine.check('$before something', items,
-        sentenceEnds: [before.length, '$before something'.length]);
-    expect(judge.asked.where(isConfirm), hasLength(1));
-  });
-
-  test('confirm receives the full sentence context around the quote', () async {
-    const first = 'met with rick over at springsteen trucking';
-    const second = 'he said they are running forty trucks out of the yard';
-    const full = '$first $second';
+    const full = 'he said they are running forty trucks out of the yard';
     final custom = [
       ChecklistItem(
         label: 'Fleet size',
         criteria: 'How many trucks, trailers or machines they run.',
       ),
     ];
-    final judge = FakeJudge((p) => isConfirm(p)
-        ? 'YES'
-        : 'Fleet size | running 40 trucks');
+    final judge = FakeJudge((_) => 'Fleet size | running 40 trucks');
     final engine = RereadEngine(judge);
     await engine.begin(custom);
 
-    final result = await engine.check(
-      full,
-      custom,
-      sentenceEnds: [first.length, full.length],
-    );
+    final result = await engine.check(full, custom);
 
     expect(result.hits.single.quote, 'running forty trucks');
-    final confirmPrompt = judge.asked.where(isConfirm).single;
-    expect(confirmPrompt, contains('"$second"'));
-    expect(confirmPrompt, isNot(contains(first)));
-  });
-
-  test('two topics covered in the same sentence can both be confirmed',
-      () async {
-    for (final item in items) {
-      item.clear();
-    }
-    const sentence = 'met with rick to work through our payment plans';
-    final judge = FakeJudge((p) => isConfirm(p)
-        ? 'YES'
-        : 'Contact | met with rick\nFinancing | work through our payment plans');
-    final engine = RereadEngine(judge);
-    await engine.begin(items);
-
-    final result = await engine.check(
-      sentence,
-      items,
-      sentenceEnds: [sentence.length],
-    );
-
-    expect(result.hits.map((h) => h.label), ['Contact', 'Financing']);
-    expect(judge.asked.where(isConfirm), hasLength(2));
-  });
-
-  test('a later sentence proves a topic even if an earlier sentence was refused',
-      () async {
-    for (final item in items) {
-      item.clear();
-    }
-    const first = 'before and i forget i have to file my mileage report';
-    const later = 'met with rick over at springsteen trucking';
-    var quote = first;
-    final judge = FakeJudge((p) => isConfirm(p)
-        ? (p.contains('"$later"') ? 'YES' : 'NO')
-        : 'Contact | $quote');
-    final engine = RereadEngine(judge);
-    await engine.begin(items);
-
-    expect(
-      (await engine.check(first, items, sentenceEnds: [first.length])).hits,
-      isEmpty,
-    );
-    quote = later;
-    final result = await engine.check(
-      '$first $later',
-      items,
-      sentenceEnds: [first.length, '$first $later'.length],
-    );
-
-    expect(result.hits.single.quote, later);
+    expect(judge.asked, hasLength(1));
   });
 
   test('reply token cap scales up for 10-15 item checklists', () async {
@@ -198,6 +171,21 @@ void main() {
 
     expect(judge.caps.first, RereadEngine.topicReplyTokensFor(15));
     expect(judge.caps.first, 384);
+  });
+
+  test('0ms task cue gate filters past-tense recaps and catches real actions',
+      () {
+    expect(LiveTasks.hasTaskCue('met with bill over at racon trucking'), isFalse);
+    expect(LiveTasks.hasTaskCue('really in a pinch'), isFalse);
+    expect(LiveTasks.hasTaskCue('and they have been struggling financially so i brought up'), isFalse);
+    expect(LiveTasks.hasTaskCue('um options for them'), isFalse);
+    expect(LiveTasks.hasTaskCue('they are pretty stoked about that'), isFalse);
+
+    expect(LiveTasks.hasTaskCue('i need to send them the q4 pricing'), isTrue);
+    expect(LiveTasks.hasTaskCue('call karen'), isTrue);
+    expect(LiveTasks.hasTaskCue('he said he would mail the check'), isTrue);
+    expect(LiveTasks.hasTaskCue('heading back next tuesday with a quote'), isTrue);
+    expect(LiveTasks.hasTaskCue('karen asked if i can email her by friday'), isTrue);
   });
 
   group('task part', () {
@@ -219,7 +207,7 @@ void main() {
       await engine.check(before, items);
       expect(judge.asked, hasLength(1));
       expect(judge.asked.single, contains('Topics to look for'));
-      expect(judge.asked.single, isNot(contains('Look for tasks')));
+      expect(judge.asked.single, isNot(contains('Look for FUTURE tasks')));
       expect(judge.caps.first, RereadEngine.topicReplyTokens);
 
       judge.asked.clear();
@@ -227,8 +215,8 @@ void main() {
       await engine.check(before, items, tasks: ask('and we have'));
       expect(judge.asked, hasLength(2));
       expect(judge.asked[0], contains('Topics to look for'));
-      expect(judge.asked[0], isNot(contains('Look for tasks')));
-      expect(judge.asked[1], contains('Look for tasks'));
+      expect(judge.asked[0], isNot(contains('Look for FUTURE tasks')));
+      expect(judge.asked[1], contains('Look for FUTURE tasks'));
       expect(judge.asked[1], contains('Thu Oct 29 (today)'));
       expect(judge.asked[1], isNot(contains('Topics to look for')));
       expect(judge.caps.where((c) => c != 1).toList(), [
@@ -248,7 +236,7 @@ void main() {
 
       expect((await engine.check(before, items)).millis, 0);
       await engine.check(before, items, tasks: ask('and we have'));
-      expect(judge.asked.single, contains('Look for tasks'));
+      expect(judge.asked.single, contains('Look for FUTURE tasks'));
       expect(judge.asked.single, isNot(contains('Topics to look for')));
     });
 
@@ -270,34 +258,59 @@ void main() {
       expect(result.tasks.lines.single.quote, 'we chatted a bit more');
       expect(result.tasks.rejected.single, contains('not in newest sentences'));
     });
+
+    test('a task quote spanning previous + newest sentence is accepted',
+        () async {
+      for (final item in items) {
+        item.status = Coverage.covered;
+      }
+      const full =
+          "met with rick i'll be meeting with them again next week tuesday at three pm";
+      final judge = FakeJudge((_) =>
+          'TASK | words: meeting with them again next week tuesday at three pm | '
+          'kind: visit | person: Rick | day: Tue Nov 3 | time: 15:00 | '
+          'what: follow up on tire order | why: 16 tires');
+      final engine = RereadEngine(judge);
+      await engine.begin(items);
+
+      final result = await engine.check(full, items,
+          tasks: ask('tuesday at three pm'));
+
+      expect(result.tasks.lines, hasLength(1));
+      expect(result.tasks.lines.single.day, 'Tue Nov 3');
+      expect(result.tasks.lines.single.time, '15:00');
+      expect(result.tasks.rejected, isEmpty);
+    });
+
+    test('positional pipe task lines without repeated field labels still parse',
+        () {
+      const raw =
+          'TASK | words: go over the lease renewal call her monday at nine in the morning | '
+          'call | P2 | Mon Dec 7 | 09:00 | call | lease renewal | Calendar: Sun Dec 6';
+      final parsed = TaskLines.parse(raw);
+
+      expect(parsed.bad, isEmpty);
+      expect(parsed.lines, hasLength(1));
+      final line = parsed.lines.single;
+      expect(line.kind, 'call');
+      expect(line.person, 'P2');
+      expect(line.day, 'Mon Dec 7');
+      expect(line.time, '09:00');
+      expect(line.channel, 'call');
+      expect(line.what, 'lease renewal');
+      expect(line.why, isEmpty);
+    });
   });
 
-  test('a check hands back its hits before the prompt is tokenized', () async {
-    final judge = FakeJudge((p) => isConfirm(p) ? 'YES' : 'NONE');
-    final engine = RereadEngine(judge);
-    await engine.begin(items);
-
-    await engine.check(before, items);
-    expect(judge.calls, ['open', 'ask', 'close']);
-
-    await engine.end();
-    expect(judge.calls, ['open', 'ask', 'close', 'open', 'tokenize', 'close']);
-  });
-
-  test('the next check opens its session only after the last count closed',
-      () async {
+  test('short prompts do not open a separate tokenize session', () async {
     final judge = FakeJudge((_) => 'NONE');
     final engine = RereadEngine(judge);
     await engine.begin(items);
 
     await engine.check(before, items);
-    await engine.check('$before something', items);
     await engine.end();
 
-    expect(judge.calls, [
-      'open', 'ask', 'close', 'open', 'tokenize', 'close',
-      'open', 'ask', 'close', 'open', 'tokenize', 'close',
-    ]);
+    expect(judge.calls, ['open', 'ask', 'close']);
   });
 
   int estimateFor(String prompt) => (prompt.length / 3.5).ceil();
@@ -377,13 +390,5 @@ void main() {
         judge.asked.where((p) => p.contains('Write a short summary'));
     await engine.check('$long more words', items);
     expect(summaries, hasLength(1), reason: 'no refold until 900 new chars');
-
-    await engine.end();
-    judge.tokens = (p) => p.length ~/ 10;
-    await engine.check('$long more words again', items);
-    await engine.end();
-    await engine.check('$long more words again and again', items);
-    expect(judge.asked.last, contains('$long more words again and again'),
-        reason: 'a check that fits by the measured size rereads the whole note');
   });
 }

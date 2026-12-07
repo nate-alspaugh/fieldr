@@ -59,6 +59,31 @@ class LiveTasks {
     _sentenceEnds.add(committedChars);
   }
 
+  static final RegExp _taskCue = RegExp(
+    r"\b("
+    r"need to|needs to|have to|has to|got to|gotta|gonna|going to|supposed to|"
+    r"should|must|will|i'll|we'll|he'll|she'll|they'll|he'd|she'd|they'd|"
+    r"would|promised|remind|remember to|don't forget|make sure|"
+    r"want me to|wants me to|asked me to|asked if i|asked if we|"
+    r"call|phone|ring|text|email|e-mail|message|send|mail|order|quote|"
+    r"proposal|estimate|invoice|follow up|followup|swing by|swing back|"
+    r"stop by|head back|heading back|come back|drop off|deliver|schedule|"
+    r"book|booked|set up|check on|check in|check back|confirm|verify|"
+    r"get back to|reach out|circle back|touch base|"
+    r"tomorrow|next week|next month|next time|monday|tuesday|wednesday|"
+    r"thursday|friday|saturday|sunday|before lunch|this afternoon|"
+    r"this evening|tonight|later today|in the morning|end of the day|"
+    r"\d{1,2}(?::\d{2})?\s*(?:am|pm)|(?:1st|2nd|3rd|\d+th)"
+    r")\b",
+    caseSensitive: false,
+  );
+
+  static bool hasTaskCue(String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return false;
+    return _taskCue.hasMatch(trimmed);
+  }
+
   TaskAsk? ask(String committed) {
     if (sentences <= _taskedSentences) return null;
     if (committed.length <= _taskedChars) return null;
@@ -116,11 +141,23 @@ class LiveTasks {
       final task = TaskDesk.resolve(
         line: line,
         ask: ask,
-        ref: 'T${_nextRef++}',
+        ref: 'T$_nextRef',
         quote: line.quote,
         saidAtMs: spokenAtMs(line.quote, latest: true),
         now: now,
       );
+      final refineAt = _findRefinementIndex(task, ask.calendar.today);
+      if (refineAt >= 0) {
+        final existing = _pulled.tasks[refineAt];
+        final merged = _refineTask(existing, task, ask.calendar.today);
+        _pulled.replace(refineAt, merged);
+        DiagLog.line(
+          'FNTASK refined ${describe(merged)} ${timing(line.quote)} '
+          'rawDay="${line.day}" rawTime="${line.time}"',
+        );
+        continue;
+      }
+      _nextRef++;
       _pulled.add(task);
       DiagLog.line(
         'FNTASK new ${describe(task)} ${timing(line.quote)} '
@@ -152,6 +189,49 @@ class LiveTasks {
     for (final why in reply.rejected) {
       DiagLog.line('FNTASK rejected $why');
     }
+  }
+
+  int _findRefinementIndex(PulledTask next, DateTime today) {
+    final nextQuote = next.sources.last.quote.toLowerCase();
+    for (var i = _pulled.tasks.length - 1; i >= 0; i--) {
+      final prev = _pulled.tasks[i];
+      if (prev.id != null || prev.kind != next.kind) continue;
+      final samePerson = prev.person == null ||
+          next.person == null ||
+          prev.person!.toLowerCase() == next.person!.toLowerCase();
+      if (!samePerson) continue;
+      final prevQuote = prev.sources.last.quote.toLowerCase();
+      final quoteOverlaps =
+          nextQuote.contains(prevQuote) || prevQuote.contains(nextQuote);
+      final addsSchedule = (prev.at == null && next.at != null) ||
+          (prev.day == today && next.day != today);
+      if (quoteOverlaps || addsSchedule) return i;
+    }
+    return -1;
+  }
+
+  PulledTask _refineTask(PulledTask prev, PulledTask next, DateTime today) {
+    final useNextDay = next.day != today || prev.day == today;
+    final useNextTime = next.at != null || prev.at == null;
+    final useNextWhat = next.what.trim().length >= prev.what.trim().length;
+    return PulledTask(
+      ref: prev.ref,
+      kind: prev.kind,
+      checkOnIt: prev.checkOnIt || next.checkOnIt,
+      person: next.person ?? prev.person,
+      personId: next.personId ?? prev.personId,
+      businessId: next.businessId ?? prev.businessId,
+      day: useNextDay ? next.day : prev.day,
+      bucket: useNextTime ? next.bucket : prev.bucket,
+      at: useNextTime ? next.at : prev.at,
+      channel: next.channel ?? prev.channel,
+      channelWhy: next.channelWhy.isNotEmpty ? next.channelWhy : prev.channelWhy,
+      what: useNextWhat ? next.what : prev.what,
+      why: next.why.length >= prev.why.length ? next.why : prev.why,
+      checkThis: next.checkThis,
+      createdAt: prev.createdAt,
+      sources: [...prev.sources, ...next.sources],
+    );
   }
 
   void logFinal() {

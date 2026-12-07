@@ -400,12 +400,45 @@ class TaskLines {
     return f == '-' || f.toLowerCase() == 'none' ? '' : f;
   }
 
+  static const List<String> _positional = [
+    'words', 'kind', 'person', 'day', 'time', 'channel', 'what', 'why',
+  ];
+
+  static const Set<String> _validKinds = {
+    'visit', 'call', 'message', 'order', 'other', 'check',
+  };
+
   static Map<String, String> _parts(String rest) {
     final out = <String, String>{};
-    for (final part in rest.split('|')) {
+    final parts = rest.split('|');
+    var start = 0;
+    while (start < parts.length && parts[start].trim().isEmpty) {
+      start++;
+    }
+    final columns = parts.sublist(start);
+    final firstLabel =
+        columns.isNotEmpty ? _labelled.firstMatch(columns[0]) : null;
+    final hasWordsAnchor =
+        firstLabel != null && firstLabel.group(1)!.toLowerCase() == 'words';
+    final positionalKindOk = columns.length >= 7 &&
+        _validKinds.contains(_field(columns[1]).toLowerCase());
+    final allowPositional = hasWordsAnchor && positionalKindOk;
+
+    for (var i = 0; i < columns.length; i++) {
+      final part = columns[i];
       final m = _labelled.firstMatch(part);
-      if (m == null) continue;
-      out.putIfAbsent(m.group(1)!.toLowerCase(), () => _field(m.group(2)!));
+      if (m != null) {
+        out.putIfAbsent(m.group(1)!.toLowerCase(), () => _field(m.group(2)!));
+      } else if (allowPositional && i < _positional.length) {
+        final key = _positional[i];
+        var val = _field(part);
+        if (key == 'why' &&
+            RegExp(r'^(calendar|people|tasks)\s*:', caseSensitive: false)
+                .hasMatch(val)) {
+          val = '';
+        }
+        out.putIfAbsent(key, () => val);
+      }
     }
     return out;
   }
@@ -586,6 +619,11 @@ class PulledSoFar extends ChangeNotifier {
 
   void add(PulledTask task) {
     _tasks.add(task);
+    notifyListeners();
+  }
+
+  void replace(int index, PulledTask updated) {
+    _tasks[index] = updated;
     notifyListeners();
   }
 

@@ -178,15 +178,9 @@ void main() {
     expect((await h.book.detail(id!))!.taskCount, 1);
   });
 
-  test('every topic covered still asks the engine on later sentences', () async {
-    var reads = 0;
-    final s = session(
-      on: list,
-      pulled: (_) {
-        reads++;
-        return const [];
-      },
-    );
+  test('every topic covered skips non-task sentences and checks task-cue sentences',
+      () async {
+    final s = session(on: list);
     await s.start();
     h.speech.say('met with rick and we talked payment plans until next wednesday');
     h.speech.endSentence();
@@ -194,8 +188,23 @@ void main() {
     final before = h.engine.checks;
     h.speech.say('and then we walked the yard together');
     h.speech.endSentence();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(h.engine.checks, before);
+    h.speech.say('i need to email rick the pricing tomorrow');
+    h.speech.endSentence();
     await waitFor(() => h.engine.checks > before);
-    expect(reads, h.engine.checks);
+    await s.discard();
+  });
+
+  test('filler-only utterances do not burn a live engine check', () async {
+    final s = session(on: list);
+    await s.start();
+    h.speech.say('um');
+    h.speech.endSentence();
+    h.speech.say('some');
+    h.speech.endSentence();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(h.engine.checks, 0);
     await s.discard();
   });
 
@@ -416,15 +425,70 @@ void main() {
     expect((await h.book.detail(id))!.taskCount, 2);
   });
 
-  test('the same sentence is asked for tasks only once', () async {
+  test('a past-tense sentence skips live tasks; a task sentence is asked once',
+      () async {
     final s = session(on: list);
     await s.start();
     h.speech.say('met with rick');
+    h.speech.endSentence();
+    await waitFor(() => s.coveredCount == 1);
+    expect(h.engine.taskAsks, isEmpty);
+    h.speech.say('i need to call rick tomorrow');
     h.speech.endSentence();
     await waitFor(() => h.engine.taskAsks.length == 1);
     h.speech.say('and we talked about payment plans for them');
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(h.engine.taskAsks, hasLength(1));
+    await s.discard();
+  });
+
+  test('a follow-up sentence with day and time refines the live visit task',
+      () async {
+    var turn = 0;
+    h.engine.replyTasks = (_) {
+      turn++;
+      if (turn == 1) {
+        return const TaskReply(lines: [
+          TaskLine(
+            checkOnIt: false,
+            kind: 'visit',
+            person: '',
+            day: '',
+            time: '',
+            channel: '',
+            what: 'meeting with them',
+            why: 'tire order',
+            quote: "i'll be meeting with them again next week",
+          ),
+        ]);
+      }
+      return const TaskReply(lines: [
+        TaskLine(
+          checkOnIt: false,
+          kind: 'visit',
+          person: 'Rick',
+          day: 'Tue Dec 8',
+          time: '15:00',
+          channel: '',
+          what: 'follow up on 16-tire order',
+          why: 'tire order',
+          quote: "i'll be meeting with them again next week tuesday at three pm",
+        ),
+      ]);
+    };
+    final s = session(on: list);
+    await s.start();
+    h.speech.say("i'll be meeting with them again next week");
+    h.speech.endSentence();
+    await waitFor(() => s.taskCount == 1);
+    expect(s.pulled.single.fields['time'], 'Anytime');
+
+    h.speech.say('tuesday at three pm');
+    h.speech.endSentence();
+    await waitFor(() => s.pulled.single.fields['time'] == '15:00');
+    expect(s.taskCount, 1);
+    expect(s.pulled.single.title, 'Follow up on 16-tire order');
+    expect(s.pulled.single.fields['who'], 'Rick');
     await s.discard();
   });
 

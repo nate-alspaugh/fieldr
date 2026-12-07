@@ -189,29 +189,36 @@ class RecordingSession extends ChangeNotifier {
     speech.transcript.addListener(_onTranscript);
     speech.onSentence = _onSentence;
     speech.paused.addListener(_onMicPaused);
-    _phase = RecordingPhase.listening;
-    notifyListeners();
     DiagLog.line(
       '=== NOTE START list=${list?.name ?? 'none'} '
       'topics=${topics.length} ===',
     );
     final phoneOnly = directory?.phoneCandidates();
-    await engine.begin([for (final t in visibleTopics) t.item]);
-    await _tasks.begin(
+    final prepEngine = engine.begin([for (final t in visibleTopics) t.item]);
+    final prepTasks = _tasks.begin(
       book.archive.tasks,
       noteDay: _now(),
       phoneOnly: phoneOnly,
     );
-    _watching = true;
+    await speech.start();
+    if (_disposed || _phase != RecordingPhase.idle) return;
+    _phase = RecordingPhase.listening;
     _elapsed
       ..reset()
       ..start();
-    await control?.show(paused: false, elapsed: Duration.zero);
-    await speech.start();
+    notifyListeners();
+    unawaited(control?.show(paused: false, elapsed: Duration.zero));
     _clockTimer = Timer.periodic(
       const Duration(seconds: 1),
       (_) => notifyListeners(),
     );
+    await Future.wait([prepEngine, prepTasks]);
+    if (_disposed || _phase == RecordingPhase.discarded) return;
+    _watching = true;
+    if (_sentences.isNotEmpty && _phase != RecordingPhase.finishing) {
+      _needsCheck = true;
+      _activeCheck ??= _drainChecks().whenComplete(() => _activeCheck = null);
+    }
   }
 
   Future<void> pause() async {
@@ -494,6 +501,22 @@ class RecordingSession extends ChangeNotifier {
 
   void _onTranscript() => notifyListeners();
 
+  static const Set<String> _fillerWords = {
+    'uh', 'um', 'er', 'ah', 'hmm', 'mm', 'some', 'so', 'and', 'the', 'a',
+    'like', 'well', 'okay', 'ok', 'yeah', 'yep',
+  };
+
+  static bool _isFillerOnly(String sentence) {
+    final words = sentence
+        .trim()
+        .split(RegExp(r'\s+'))
+        .map((w) => w.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), ''))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    if (words.isEmpty) return true;
+    return words.every(_fillerWords.contains);
+  }
+
   void _onSentence(String sentence, double atSec) {
     _sentences.add(Spoken(atSec: atSec, text: sentence));
     _tasks.sentenceEnded(
@@ -501,6 +524,7 @@ class RecordingSession extends ChangeNotifier {
       committedChars: speech.committedText.length,
     );
     if (!_watching || _phase == RecordingPhase.finishing) return;
+    if (_isFillerOnly(sentence)) return;
     _needsCheck = true;
     _activeCheck ??= _drainChecks().whenComplete(() => _activeCheck = null);
   }
@@ -519,51 +543,72 @@ class RecordingSession extends ChangeNotifier {
     if (full.isEmpty) return;
     final committed = speech.committedText;
     final ask = _tasks.ask(committed);
-    if (asked.isEmpty && ask == null) return;
+    final pendingTopics = asked.any((i) => i.status != Coverage.covered);
+    final runTopics = asked.isNotEmpty && (pendingTopics || force || ask == null);
+    final runTasks = ask != null &&
+        (force || asked.isEmpty || LiveTasks.hasTaskCue(ask.newPart));
+    if (!runTopics && !runTasks) return;
+
     _judging = true;
     final sentences = _tasks.sentences;
     try {
-      final result = await engine.check(
-        full,
-        asked,
-        tasks: ask,
-        sentenceEnds: _tasks.sentenceEnds,
-      );
-      _checks++;
-      final landedAt = _elapsed.elapsedMilliseconds;
-      final checklist = CoverageChecklist(
-        id: list?.id ?? 'none',
-        name: list?.name ?? 'No list',
-        items: [for (final t in topics) t.item],
-      );
-      for (final applied in applyCheck(checklist, result.hits, full)) {
-        final live = topics.firstWhere((t) => t.item == applied.item);
-        final quote = live.quote ?? '';
-        live.atMs = speech.spokenAtMs(quote) ?? live.atMs;
-        switch (applied.change) {
-          case Change.checked:
-            live.checkedAt = _now();
-            _matched = live.topic.name;
-            final spoken = live.atMs;
-            DiagLog.line(
-              'FNSPEECHLAG ${live.topic.name} '
-              '${spoken == null ? '?' : landedAt - spoken}ms '
-              'spokenAt=${spoken}ms tickAt=${landedAt}ms quote="$quote"',
-            );
-          case Change.requoted:
-            DiagLog.line(
-              'FNREQUOTE live ${live.topic.name} '
-              'was="${applied.was}" now="$quote" tickAt=${landedAt}ms',
-            );
-          case Change.snapped:
-            DiagLog.line(
-              'FNSNAP ${live.topic.name} "${applied.was}" -> "$quote"',
-            );
+      // Step 1: Fast topics-only pass — update the UI immediately without
+      // waiting for task extraction.
+      if (runTopics) {
+        final topicResult = await engine.check(
+          full,
+          asked,
+          sentenceEnds: _tasks.sentenceEnds,
+        );
+        _checks++;
+        final landedAt = _elapsed.elapsedMilliseconds;
+        final checklist = CoverageChecklist(
+          id: list?.id ?? 'none',
+          name: list?.name ?? 'No list',
+          items: [for (final t in topics) t.item],
+        );
+        for (final applied in applyCheck(checklist, topicResult.hits, full)) {
+          final live = topics.firstWhere((t) => t.item == applied.item);
+          final quote = live.quote ?? '';
+          live.atMs = speech.spokenAtMs(quote) ?? live.atMs;
+          switch (applied.change) {
+            case Change.checked:
+              live.checkedAt = _now();
+              _matched = live.topic.name;
+              final spoken = live.atMs;
+              DiagLog.line(
+                'FNSPEECHLAG ${live.topic.name} '
+                '${spoken == null ? '?' : landedAt - spoken}ms '
+                'spokenAt=${spoken}ms tickAt=${landedAt}ms quote="$quote"',
+              );
+            case Change.requoted:
+              DiagLog.line(
+                'FNREQUOTE live ${live.topic.name} '
+                'was="${applied.was}" now="$quote" tickAt=${landedAt}ms',
+              );
+            case Change.snapped:
+              DiagLog.line(
+                'FNSNAP ${live.topic.name} "${applied.was}" -> "$quote"',
+              );
+          }
         }
+        addPulled(readPulled(topicResult));
+        notifyListeners();
       }
-      if (ask != null) {
+
+      // Step 2: Live task pass runs only when a future/action cue is heard
+      // (or as a safety net at Finish / on No-list notes).
+      if (runTasks) {
+        final taskResult = await engine.check(
+          full,
+          const [],
+          tasks: ask,
+          sentenceEnds: _tasks.sentenceEnds,
+        );
+        _checks++;
+        final landedAt = _elapsed.elapsedMilliseconds;
         _tasks.apply(
-          result.tasks,
+          taskResult.tasks,
           ask,
           sentences: sentences,
           committedChars: committed.length,
@@ -571,9 +616,9 @@ class RecordingSession extends ChangeNotifier {
           spokenAtMs: speech.spokenAtMs,
           now: _now(),
         );
+        addPulled(readPulled(taskResult));
+        notifyListeners();
       }
-      addPulled(readPulled(result));
-      notifyListeners();
     } catch (e) {
       DiagLog.line('FNCHECK failed: $e');
     } finally {

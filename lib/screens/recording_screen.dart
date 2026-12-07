@@ -448,7 +448,11 @@ class _ListeningCard extends StatelessWidget {
                 color: t.muted,
               ),
               SizedBox(width: t.s8),
-              MicroLabelText(paused ? 'Paused' : 'Listening'),
+              MicroLabelText(
+                session.phase == RecordingPhase.idle
+                    ? 'Starting mic'
+                    : (paused ? 'Paused' : 'Listening'),
+              ),
             ],
           ),
           SizedBox(height: t.s12),
@@ -460,7 +464,11 @@ class _ListeningCard extends StatelessWidget {
             SizedBox(height: t.s8),
           ],
           Text(
-            current.isEmpty ? 'Start talking. We’re listening.' : current,
+            current.isEmpty
+                ? (session.phase == RecordingPhase.idle
+                    ? 'Opening the mic…'
+                    : 'Start talking. We’re listening.')
+                : current,
             style: t.listening.copyWith(
               color: current.isEmpty ? t.muted : t.ink,
             ),
@@ -583,7 +591,9 @@ class _BottomBar extends StatelessWidget {
                         Text(
                           finishing
                               ? 'Saving'
-                              : (paused ? 'Paused' : 'Recording'),
+                              : (session.phase == RecordingPhase.idle
+                                  ? 'Starting'
+                                  : (paused ? 'Paused' : 'Recording')),
                           style: t.small.copyWith(
                             fontWeight: FontWeight.w500,
                             color: live ? t.live : t.muted,

@@ -927,6 +927,35 @@ class NoteBook extends ChangeNotifier {
     return starts;
   }
 
+  Future<void> polishLines(String noteId, Map<int, String> updates) async {
+    if (updates.isEmpty) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await _db.transaction((txn) async {
+      for (final entry in updates.entries) {
+        final cleaned = entry.value.trim();
+        if (cleaned.isEmpty) continue;
+        await txn.insert(
+          'transcript_edits',
+          {
+            'note_id': noteId,
+            'line': entry.key,
+            'text': cleaned,
+            'edited_at': now,
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    });
+    final all = await lines(noteId);
+    await _db.update(
+      'note_meta',
+      {'transcript': [for (final l in all) l.text].join(' ')},
+      where: 'note_id = ?',
+      whereArgs: [noteId],
+    );
+    notifyListeners();
+  }
+
   Future<void> editLine(String noteId, int line, String text) async {
     await _db.insert(
       'transcript_edits',

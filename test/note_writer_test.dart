@@ -101,6 +101,51 @@ TITLE: "Springsteen Trucking financing"
     expect(judge.prompts.last, contains('Which customer company'));
   });
 
+  test('generic company names like "trucking" are filtered out of shortlist',
+      () {
+    expect(GemmaNoteWriter.hasDistinctiveCompanyWord('trucking'), isFalse);
+    expect(GemmaNoteWriter.hasDistinctiveCompanyWord('Tire Services LLC'), isFalse);
+    expect(GemmaNoteWriter.hasDistinctiveCompanyWord('Wonton Trucking'), isTrue);
+    expect(GemmaNoteWriter.hasDistinctiveCompanyWord('Canyon Logistics'), isTrue);
+    expect(
+      GemmaNoteWriter.companyMatchesSaid('Springsteen Trucking', 'Nessa Trucking'),
+      isFalse,
+    );
+    expect(
+      GemmaNoteWriter.companyMatchesSaid('Vanessa Trucking', 'Nessa Trucking'),
+      isTrue,
+    );
+    expect(
+      GemmaNoteWriter.companyMatchesSaid('Summit Rentals', 'Jenny had summed rentals'),
+      isTrue,
+    );
+  });
+
+  test('parsePolished reads cleaned lines and skips hallucinated lengths', () {
+    const originals = [
+      TranscriptLine(
+        index: 0,
+        startMs: 0,
+        text: 'met with rick over at wanton truckee',
+        heard: 'met with rick over at wanton truckee',
+      ),
+      TranscriptLine(
+        index: 1,
+        startMs: 4000,
+        text: 'or want in the order for sixteen tires',
+        heard: 'or want in the order for sixteen tires',
+      ),
+    ];
+    final updates = GemmaNoteWriter.parsePolished('''
+L1: Met with Rick over at Wonton Trucking.
+L2: Are wanting an order for 16 tires.
+''', originals);
+    expect(updates, {
+      0: 'Met with Rick over at Wonton Trucking.',
+      1: 'Are wanting an order for 16 tires.',
+    });
+  });
+
   test(
     'a note started from a company page keeps that title and skips the AI title',
     () async {
